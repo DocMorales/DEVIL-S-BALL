@@ -1,0 +1,489 @@
+import React, { useMemo } from 'react';
+import { Trophy, RotateCcw, Home, Play, X } from 'lucide-react';
+import { CHARACTER_PRESETS } from '../config/gameConfig';
+import type { MatchSummary, UserSettings } from '../game/types';
+import { getSpriteBank } from '../theme/pixelSprites';
+
+interface PauseModalProps {
+  isOnline?: boolean;
+  onResume: () => void;
+  onRestart: () => void;
+  onOpenSettings: () => void;
+  onExitToTitle: () => void;
+}
+
+export const PauseModal: React.FC<PauseModalProps> = ({
+  isOnline = false,
+  onResume,
+  onRestart,
+  onOpenSettings,
+  onExitToTitle,
+}) => (
+  <div
+    className="fixed inset-0 z-30 flex items-center justify-center bg-[#0C0314]/84 p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="pause-title"
+  >
+    <div className="pixel-panel w-full max-w-sm p-6 text-center space-y-4">
+      <h2 id="pause-title" className="font-pixel text-xl text-[#FFD23F]">
+        {isOnline ? 'MENU ONLINE' : 'PAUSA'}
+      </h2>
+      <p className="text-sm text-[#F5EEDC]/75">
+        {isOnline
+          ? 'La partita online continua in tempo reale. Torna subito in arena!'
+          : 'La partita è sospesa. Riprendi quando sei pronto.'}
+      </p>
+      <div className="flex flex-col gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onResume}
+          className="pixel-btn bg-[#39FF88] hover:bg-[#5EFFA1] text-[#14061F] font-pixel text-xs py-3.5 px-5 flex items-center justify-center gap-2"
+        >
+          <Play className="w-4 h-4" /> RIPRENDI
+        </button>
+        {!isOnline && (
+          <button
+            type="button"
+            onClick={onRestart}
+            className="pixel-btn bg-[#FF5A1F] hover:bg-[#FF733F] text-[#F5EEDC] font-pixel text-xs py-3 px-5 flex items-center justify-center gap-2"
+          >
+            <RotateCcw className="w-4 h-4" /> RICOMINCIA
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="pixel-btn bg-[#2C1244] hover:bg-[#411B64] text-[#F5EEDC] font-pixel text-xs py-3 px-5"
+        >
+          IMPOSTAZIONI
+        </button>
+        <button
+          type="button"
+          onClick={onExitToTitle}
+          className="pixel-btn bg-[#1A082A] hover:bg-[#2F1147] text-[#F5EEDC]/85 font-pixel text-xs py-3 px-5 flex items-center justify-center gap-2"
+        >
+          <Home className="w-4 h-4" /> {isOnline ? 'ESCI DALLA STANZA' : 'TORNA AL MENU'}
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+interface EndMatchModalProps {
+  summary: MatchSummary;
+  isOnline?: boolean;
+  isOnlineHost?: boolean;
+  localPlayerId?: string | null;
+  onRematch: () => void;
+  onReturnToOnlineLobby?: () => void;
+  onExitToTitle: () => void;
+}
+
+export const EndMatchModal: React.FC<EndMatchModalProps> = ({
+  summary,
+  isOnline = false,
+  isOnlineHost = false,
+  localPlayerId = null,
+  onRematch,
+  onReturnToOnlineLobby,
+  onExitToTitle,
+}) => {
+  const portraits = useMemo(() => {
+    const bank = getSpriteBank();
+    return CHARACTER_PRESETS.map((p) => bank.getPortraitDataUrl(p.id, 'win'));
+  }, []);
+
+  const podium = summary.standings.slice(0, 3);
+
+  return (
+    <div
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[#0C0314]/88 p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="endmatch-title"
+    >
+      <div className="pixel-panel w-full max-w-xl p-6 my-auto">
+        <div className="text-center mb-5">
+          <div className="flex items-center justify-center gap-2 mb-2">
+            <Trophy className="w-6 h-6 text-[#FFD23F]" />
+            <h2
+              id="endmatch-title"
+              className={`font-pixel text-lg sm:text-xl ${
+                summary.humanWon ? 'text-[#39FF88]' : 'text-[#FF5A1F]'
+              }`}
+            >
+              {summary.humanWon ? 'VITTORIA!' : 'FINE PARTITA'}
+            </h2>
+          </div>
+          <p className="font-arcade text-sm sm:text-base text-[#F5EEDC]">
+            Campione dell&apos;arena:{' '}
+            <strong className="text-[#FFD23F] font-pixel text-xs">{summary.winnerName}</strong>
+          </p>
+        </div>
+
+        {/* Podio top 3 con sprite pixel-art 8-bit */}
+        <div className="grid grid-cols-3 gap-2.5 items-end mb-5 bg-[#14061F] border-2 border-[#421A66] p-3">
+          {[podium[1], podium[0], podium[2]].map((entry, slotIdx) => {
+            if (!entry) return <div key={slotIdx} />;
+            const isFirst = entry.rank === 1;
+            return (
+              <div
+                key={entry.id}
+                className={`flex flex-col items-center p-2 border-2 ${
+                  isFirst
+                    ? 'bg-[#351354] border-[#FFD23F] -translate-y-1'
+                    : 'bg-[#1D0A2E] border-[#421A66]'
+                }`}
+              >
+                <span
+                  className={`font-pixel text-xs mb-1 ${
+                    isFirst ? 'text-[#FFD23F]' : 'text-[#2EF2FF]'
+                  }`}
+                >
+                  #{entry.rank}
+                </span>
+                <img
+                  src={portraits[entry.presetId % portraits.length]}
+                  alt={entry.name}
+                  className="w-12 h-14 object-contain pixel-art"
+                />
+                <span className="font-pixel text-[9px] text-[#F5EEDC] mt-1 truncate max-w-full">
+                  {entry.name}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 3 metriche chiave tabular-nums */}
+        <div className="grid grid-cols-3 gap-2 mb-5 text-center tabular-nums">
+          <div className="bg-[#150722] border-2 border-[#421A66] p-2.5">
+            <div className="font-pixel text-[8px] text-[#F5EEDC]/70">MAX SCAMBI</div>
+            <div className="font-pixel text-base text-[#2EF2FF] mt-1">{summary.maxRally}</div>
+          </div>
+          <div className="bg-[#150722] border-2 border-[#421A66] p-2.5">
+            <div className="font-pixel text-[8px] text-[#F5EEDC]/70">PERFETTI</div>
+            <div className="font-pixel text-base text-[#39FF88] mt-1">
+              {summary.humanPerfectHits}
+            </div>
+          </div>
+          <div className="bg-[#150722] border-2 border-[#421A66] p-2.5">
+            <div className="font-pixel text-[8px] text-[#F5EEDC]/70">DURATA</div>
+            <div className="font-pixel text-base text-[#FFD23F] mt-1">
+              {summary.durationSec}s
+            </div>
+          </div>
+        </div>
+
+        {/* Classifica completa di eliminazione */}
+        {summary.standings.length > 3 && (
+          <div className="mb-5 max-h-32 overflow-y-auto border-2 border-[#421A66] bg-[#150722] divide-y divide-[#2C1244]">
+            {summary.standings.slice(3).map((st) => (
+              <div
+                key={st.id}
+                className="flex items-center justify-between px-3 py-1.5 text-xs font-arcade tabular-nums"
+              >
+                <span>
+                  <strong className="font-pixel text-[9px] text-[#F5EEDC]/70 mr-2">
+                    #{st.rank}
+                  </strong>
+                  {st.name}{' '}
+                  {localPlayerId ? (st.id === localPlayerId ? '(TU)' : '') : st.isHuman ? '(TU)' : ''}
+                </span>
+                <span className="text-[#F5EEDC]/70">Perfetti: {st.perfectHits}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {(!isOnline || isOnlineHost) && (
+            <button
+              type="button"
+              data-start="true"
+              onClick={onRematch}
+              className="pixel-btn bg-[#FF5A1F] hover:bg-[#FF733F] text-[#F5EEDC] font-pixel text-xs sm:text-sm px-6 py-3.5 flex items-center gap-2"
+            >
+              <RotateCcw className="w-4 h-4" /> RIVINCITA
+            </button>
+          )}
+          {isOnline && isOnlineHost && onReturnToOnlineLobby && (
+            <button
+              type="button"
+              onClick={onReturnToOnlineLobby}
+              className="pixel-btn bg-[#6B2CFF] hover:bg-[#7F47FF] text-[#F5EEDC] font-pixel text-xs px-5 py-3.5"
+            >
+              LOBBY STANZA
+            </button>
+          )}
+          {isOnline && !isOnlineHost && (
+            <div className="w-full text-center text-xs text-[#2EF2FF] mb-1">
+              In attesa che l&apos;Host avvii la rivincita o torni in lobby...
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={onExitToTitle}
+            className="pixel-btn bg-[#2C1244] hover:bg-[#411B64] text-[#F5EEDC] font-pixel text-xs px-5 py-3.5 flex items-center gap-2"
+          >
+            <Home className="w-4 h-4" /> {isOnline ? 'ESCI DALLA STANZA' : 'ESCI'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface SettingsModalProps {
+  settings: UserSettings;
+  onChange: (next: UserSettings) => void;
+  onClose: () => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  settings,
+  onChange,
+  onClose,
+}) => (
+  <div
+    className="fixed inset-0 z-40 flex items-center justify-center bg-[#0C0314]/88 p-4 overflow-y-auto"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="settings-title"
+  >
+    <div className="pixel-panel w-full max-w-md p-6 my-auto space-y-4 max-h-[90vh] overflow-y-auto">
+      <div className="flex items-center justify-between border-b-2 border-[#421A66] pb-3">
+        <h2 id="settings-title" className="font-pixel text-base text-[#FFD23F]">
+          IMPOSTAZIONI
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Chiudi impostazioni"
+          className="pixel-btn bg-[#2C1244] hover:bg-[#411B64] text-[#F5EEDC] w-9 h-9 flex items-center justify-center"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        <label className="flex items-center justify-between bg-[#150722] border-2 border-[#421A66] px-3 py-2.5 cursor-pointer">
+          <span className="font-pixel text-[10px] text-[#F5EEDC]">AUDIO DISATTIVATO (MUTO)</span>
+          <input
+            type="checkbox"
+            checked={settings.muted}
+            onChange={(e) => onChange({ ...settings, muted: e.target.checked })}
+            className="w-5 h-5 accent-[#FF5A1F]"
+          />
+        </label>
+
+        <div className="bg-[#150722] border-2 border-[#421A66] px-3 py-2.5 space-y-2">
+          <div className="flex justify-between font-pixel text-[9px] text-[#2EF2FF] tabular-nums">
+            <label htmlFor="sfx-vol">VOLUME EFFETTI 8-BIT</label>
+            <span>{Math.round(settings.sfxVolume * 100)}%</span>
+          </div>
+          <input
+            id="sfx-vol"
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(settings.sfxVolume * 100)}
+            onChange={(e) => onChange({ ...settings, sfxVolume: Number(e.target.value) / 100 })}
+            className="w-full accent-[#2EF2FF]"
+          />
+
+          <div className="flex justify-between font-pixel text-[9px] text-[#2EF2FF] tabular-nums pt-1">
+            <label htmlFor="music-vol">VOLUME MUSICA CHIPTUNE</label>
+            <span>{Math.round(settings.musicVolume * 100)}%</span>
+          </div>
+          <input
+            id="music-vol"
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(settings.musicVolume * 100)}
+            onChange={(e) => onChange({ ...settings, musicVolume: Number(e.target.value) / 100 })}
+            className="w-full accent-[#6B2CFF]"
+          />
+        </div>
+
+        {/* Controlli Mobile (Passo 3) */}
+        <div className="bg-[#150722] border-2 border-[#421A66] px-3 py-2.5 space-y-2.5">
+          <div className="font-pixel text-[10px] text-[#2EF2FF]">CONTROLLI MOBILE (TOUCH)</div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: 'joystick', label: 'JOYSTICK' },
+                { id: 'dpad', label: 'CROCE 4 FRECCE' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={settings.mobileMoveStyle === opt.id}
+                onClick={() => onChange({ ...settings, mobileMoveStyle: opt.id })}
+                className={`pixel-btn py-2 px-2 font-pixel text-[8px] whitespace-nowrap ${
+                  settings.mobileMoveStyle === opt.id
+                    ? 'bg-[#2EF2FF] text-[#14061F]'
+                    : 'bg-[#25103A] text-[#F5EEDC] hover:bg-[#371856]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: 'small', label: 'PICCOLI' },
+                { id: 'medium', label: 'MEDI' },
+                { id: 'large', label: 'GRANDI' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={settings.mobileControlSize === opt.id}
+                onClick={() => onChange({ ...settings, mobileControlSize: opt.id })}
+                className={`pixel-btn py-2 px-1 font-pixel text-[8px] whitespace-nowrap ${
+                  settings.mobileControlSize === opt.id
+                    ? 'bg-[#6B2CFF] text-[#F5EEDC]'
+                    : 'bg-[#25103A] text-[#F5EEDC]/80 hover:bg-[#371856]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <label className="flex items-center justify-between pt-1 cursor-pointer">
+            <span className="font-pixel text-[9px] text-[#F5EEDC]">
+              MANCINO (INVERTI LATI)
+            </span>
+            <input
+              type="checkbox"
+              checked={settings.mobileLeftHanded}
+              onChange={(e) => onChange({ ...settings, mobileLeftHanded: e.target.checked })}
+              className="w-5 h-5 accent-[#FF5A1F]"
+            />
+          </label>
+        </div>
+
+        <label className="flex items-center justify-between gap-3 bg-[#150722] border-2 border-[#421A66] px-3 py-2.5 cursor-pointer">
+          <div>
+            <div className="font-pixel text-[10px] text-[#F5EEDC]">RIDUCI EFFETTI</div>
+            <div className="text-xs text-[#F5EEDC]/70">
+              Disattiva tremolio schermo, hit-stop e lampeggi
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.reduceEffects}
+            onChange={(e) => onChange({ ...settings, reduceEffects: e.target.checked })}
+            className="w-5 h-5 accent-[#FF5A1F]"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-3 bg-[#150722] border-2 border-[#421A66] px-3 py-2.5 cursor-pointer">
+          <div>
+            <div className="font-pixel text-[10px] text-[#F5EEDC]">MODALITÀ DALTONICI</div>
+            <div className="text-xs text-[#F5EEDC]/70">
+              Evidenzia simboli unici su settori e targhette
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.colorblindMode}
+            onChange={(e) => onChange({ ...settings, colorblindMode: e.target.checked })}
+            className="w-5 h-5 accent-[#39FF88]"
+          />
+        </label>
+      </div>
+
+      <div className="pt-2 flex justify-end">
+        <button
+          type="button"
+          onClick={onClose}
+          className="pixel-btn bg-[#FF5A1F] hover:bg-[#FF733F] text-[#F5EEDC] font-pixel text-xs px-6 py-3"
+        >
+          SALVA &amp; CHIUDI
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+interface CreditsModalProps {
+  onClose: () => void;
+}
+
+export const CreditsModal: React.FC<CreditsModalProps> = ({ onClose }) => (
+  <div
+    className="fixed inset-0 z-40 flex items-center justify-center bg-[#0C0314]/88 p-4 overflow-y-auto"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="credits-title"
+  >
+    <div className="pixel-panel w-full max-w-lg p-6 my-auto space-y-4">
+      <div className="flex items-center justify-between border-b-2 border-[#421A66] pb-3">
+        <h2 id="credits-title" className="font-pixel text-base text-[#FFD23F]">
+          CREDITI &amp; PRIVACY
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Chiudi crediti"
+          className="pixel-btn bg-[#2C1244] hover:bg-[#411B64] text-[#F5EEDC] w-9 h-9 flex items-center justify-center"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="space-y-3 text-sm text-[#F5EEDC]/90">
+        <div>
+          <h3 className="font-pixel text-[10px] text-[#2EF2FF] mb-1.5">RISORSE E LICENZE</h3>
+          <ul className="space-y-1.5 text-xs bg-[#150722] border-2 border-[#421A66] p-3">
+            <li>
+              <strong>Grafica &amp; Sprite 8-Bit (8 personaggi originali, Diavoletti, Arena Vulcanica):</strong>{' '}
+              Generati proceduralmente in Canvas 2D — Opere originali del progetto (nessun asset di giochi esistenti).
+            </li>
+            <li>
+              <strong>Audio &amp; Musica Chiptune 8-Bit:</strong> Sintesi procedurale Web Audio API originale.
+            </li>
+            <li>
+              <strong>Font &ldquo;Press Start 2P&rdquo; &amp; &ldquo;Chakra Petch&rdquo;:</strong> SIL Open Font License (OFL 1.1) via Google Fonts.
+            </li>
+            <li>
+              <strong>Icone UI (Lucide):</strong> Licenza ISC.
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 className="font-pixel text-[10px] text-[#2EF2FF] mb-1.5">PRIVACY &amp; SICUREZZA (IT / EN)</h3>
+          <div className="text-xs bg-[#150722] border-2 border-[#421A66] p-3 space-y-2 leading-relaxed">
+            <p>
+              <strong>IT:</strong> Gioco gratuito senza pubblicità, senza account e senza tracciamento. Le preferenze (audio, accessibilità, ultimo nickname) restano salvate solo localmente sul dispositivo. Nessuna chat libera: solo 6 emote predefinite e nickname filtrati.
+            </p>
+            <p>
+              <strong>EN:</strong> Free game with no ads, no accounts, and no tracking. Preferences (audio, accessibility, last nickname) stay stored locally on your device. No free-text chat: preset emotes only and filtered nicknames.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="pt-2 flex justify-end">
+        <button
+          type="button"
+          onClick={onClose}
+          className="pixel-btn bg-[#6B2CFF] hover:bg-[#7F47FF] text-[#F5EEDC] font-pixel text-xs px-6 py-3"
+        >
+          CHIUDI
+        </button>
+      </div>
+    </div>
+  </div>
+);

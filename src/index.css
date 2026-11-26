@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-night: #14061f;
+    --bg-surface: #210c33;
+    --bg-panel: #2c1244;
+    --magma-orange: #ff5a1f;
+    --magma-red: #c2185b;
+    --accent-violet: #6b2cff;
+    --bone-text: #f5eedc;
+    --ball-cyan: #2ef2ff;
+    --perfect-green: #39ff88;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #14061f;
+    color: #f5eedc;
+    font-family: 'Chakra Petch', system-ui, sans-serif;
+    overflow: hidden;
+    touch-action: none;
+  }
+}
+
+.font-pixel {
+  font-family: 'Press Start 2P', monospace;
+}
+
+.font-arcade {
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+}
+
+.pixel-art {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.pixel-panel {
+  background-color: #1d0a2e;
+  border: 3px solid #f5eedc;
+  box-shadow:
+    0 6px 0 #0a0310,
+    inset 0 0 0 3px #421a66;
+}
+
+.pixel-btn {
+  position: relative;
+  border: 3px solid #f5eedc;
+  box-shadow: 0 5px 0 #0a0310;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 120ms ease;
+}
+
+.pixel-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #0a0310;
+}
+
+.pixel-btn:focus-visible {
+  outline: 3px solid #2ef2ff;
+  outline-offset: 2px;
+}
+
+.pixel-text-shadow {
+  text-shadow:
+    3px 3px 0 #0a0310,
+    -2px -2px 0 #0a0310,
+    2px -2px 0 #0a0310,
+    -2px 2px 0 #0a0310;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-btn {
+    transition: none;
+  }
+}
