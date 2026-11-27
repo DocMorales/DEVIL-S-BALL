@@ -6,6 +6,42 @@ export interface DevilCastValidation {
   reason: string | null;
 }
 
+export const DEVIL_POWER_LABELS: Record<DevilPowerType, string> = {
+  wind: 'VENTO',
+  flame: 'FIAMMA',
+  fog: 'NEBBIA',
+  bounce: 'RIMBALZO',
+};
+
+export interface DevilBookingResolution {
+  action: 'cast_now' | 'booked' | 'cancelled' | 'ignored';
+  nextQueued: DevilPowerType | null;
+}
+
+/**
+ * Risolve la prenotazione di un potere Diavoletto:
+ * - Se il potere è subito lanciabile -> 'cast_now' (nessuna coda)
+ * - Se non è ancora lanciabile e clicca lo stesso potere già prenotato -> 'cancelled'
+ * - Se non è ancora lanciabile e clicca un potere -> 'booked' (o sostituisce quello prenotato)
+ */
+export function resolveDevilPowerBooking(params: {
+  currentQueued: DevilPowerType | null;
+  requestedPower: DevilPowerType;
+  canCastNow: boolean;
+  canBook: boolean;
+}): DevilBookingResolution {
+  if (!params.canBook) {
+    return { action: 'ignored', nextQueued: null };
+  }
+  if (params.canCastNow) {
+    return { action: 'cast_now', nextQueued: null };
+  }
+  if (params.currentQueued === params.requestedPower) {
+    return { action: 'cancelled', nextQueued: null };
+  }
+  return { action: 'booked', nextQueued: params.requestedPower };
+}
+
 /**
  * Verifica rigorosamente le regole di equilibrio dei Diavoletti (GDD §4):
  * - Il giocatore deve essere eliminato (diavoletto)

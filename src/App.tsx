@@ -63,6 +63,8 @@ const INITIAL_HUD: HudSnapshot = {
   activeDisturbance: null,
   devilLockReason: null,
   devilCanCast: false,
+  devilsEnabled: true,
+  queuedDevilPower: null,
   humanPlayer: null,
   aliveCount: 6,
   totalPlayers: 6,

@@ -36,6 +36,7 @@ import {
   canCastDevilPower,
   checkFlameZoneRebound,
   createDevilDisturbance,
+  resolveDevilPowerBooking,
 } from './devilPowers';
 import {
   canCollectChaosPowerup,
@@ -858,6 +859,86 @@ test('selectSpriteAngleFromVector maps all 5 sprite sheet angles with flipX symm
   assert.equal(isPurpleChromaBg(50, 110, 210), false);
   assert.equal(isPurpleChromaBg(210, 52, 42), false);
 });
+
+// ============================================================================
+// TEST ZONA NEUTRA COMPATTA, PORTRAIT MOBILE & PRENOTAZIONE DIAVOLETTI
+// ============================================================================
+
+test('neutral zone is compact sphere-sized circle and portrait transform fills mobile width without letterboxing', () => {
+  assert.ok(GAME_CONFIG.arena.neutralZoneRadius <= 0.085);
+  const sectors = computeSectors(['p0', 'p1', 'p2', 'p3']);
+
+  // Punto vicino al centro (r = 0.05) -> NEUTRAL; punto a r = 0.16 (prima era neutra) -> ora è settore giocatore
+  assert.equal(classifyArenaPoint({ x: 0.04, y: 0.03 }, sectors).zone, 'NEUTRAL');
+  assert.equal(classifyArenaPoint({ x: 0, y: 0.16 }, sectors).zone, 'PLAYER');
+
+  // Portrait smartphone 390x844: arena ampia (>= 80% larghezza) senza barra vuota esagerata
+  const trPlay = computeArenaTransform(390, 844, false);
+  assert.equal(trPlay.isPortrait, true);
+  assert.ok(trPlay.radiusX * 2 >= 390 * 0.82, 'Arena portrait deve sfruttare la larghezza del telefono');
+  assert.ok(trPlay.centerY > 300 && trPlay.centerY < 450);
+
+  const trDesk = computeArenaTransform(1280, 720, false);
+  assert.equal(trDesk.isPortrait, false);
+});
+
+test('resolveDevilPowerBooking handles immediate cast, booking, switching, cancelling and ignored states', () => {
+  // Giocatore ancora vivo o diavoletti disattivati -> ignored
+  assert.deepEqual(
+    resolveDevilPowerBooking({
+      currentQueued: null,
+      requestedPower: 'wind',
+      canCastNow: false,
+      canBook: false,
+    }),
+    { action: 'ignored', nextQueued: null }
+  );
+
+  // Pronto subito -> cast_now senza accodare
+  assert.deepEqual(
+    resolveDevilPowerBooking({
+      currentQueued: 'flame',
+      requestedPower: 'wind',
+      canCastNow: true,
+      canBook: true,
+    }),
+    { action: 'cast_now', nextQueued: null }
+  );
+
+  // Bloccato (ricarica / ultimi 1.0s / pausa) -> prenota il potere richiesto
+  assert.deepEqual(
+    resolveDevilPowerBooking({
+      currentQueued: null,
+      requestedPower: 'fog',
+      canCastNow: false,
+      canBook: true,
+    }),
+    { action: 'booked', nextQueued: 'fog' }
+  );
+
+  // Clic su un altro potere mentre già prenotato -> cambia prenotazione
+  assert.deepEqual(
+    resolveDevilPowerBooking({
+      currentQueued: 'fog',
+      requestedPower: 'bounce',
+      canCastNow: false,
+      canBook: true,
+    }),
+    { action: 'booked', nextQueued: 'bounce' }
+  );
+
+  // Nuovo clic sullo stesso potere già prenotato -> annulla prenotazione
+  assert.deepEqual(
+    resolveDevilPowerBooking({
+      currentQueued: 'bounce',
+      requestedPower: 'bounce',
+      canCastNow: false,
+      canBook: true,
+    }),
+    { action: 'cancelled', nextQueued: null }
+  );
+});
+
 
 
 

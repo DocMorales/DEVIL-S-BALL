@@ -3,6 +3,7 @@ import { evaluateBallPosition, getEffectiveLanding } from '../game/ballPath';
 import {
   classifyArenaPoint,
   computeAimErrorRadius,
+  computeArenaTransform,
   isWithinCatchRadius,
 } from '../game/gameLogic';
 import type {
@@ -255,13 +256,56 @@ export class ArenaRenderer {
     ctx.beginPath();
     ctx.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = '#1A1024';
+    ctx.fillStyle = '#251E2A';
     ctx.fillRect(centerX - radiusX, centerY - radiusY, radiusX * 2, radiusY * 2);
     const pat = ctx.createPattern(stoneTile, 'repeat');
     if (pat) {
       ctx.fillStyle = pat;
       ctx.fillRect(centerX - radiusX, centerY - radiusY, radiusX * 2, radiusY * 2);
     }
+
+    // Leggera profondità radiale 2.5D verso il bordo esterno in ossidiana
+    const rimShade = ctx.createRadialGradient(
+      centerX,
+      centerY,
+      radiusX * 0.25,
+      centerX,
+      centerY,
+      radiusX
+    );
+    rimShade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    rimShade.addColorStop(0.75, 'rgba(12, 6, 18, 0.14)');
+    rimShade.addColorStop(1, 'rgba(8, 3, 14, 0.48)');
+    ctx.save();
+    ctx.translate(centerX, centerY);
+    ctx.scale(1, ellipseRatioY);
+    ctx.translate(-centerX, -centerY);
+    ctx.fillStyle = rimShade;
+    ctx.fillRect(centerX - radiusX, centerY - radiusX, radiusX * 2, radiusX * 2);
+    ctx.restore();
+
+    // Sottili venature pixel-art di lava/calore nella pietra (stile artwork 16-bit)
+    const fissures: ReadonlyArray<ReadonlyArray<[number, number]>> = [
+      [[-150, 26], [-136, 32], [-126, 46], [-110, 52]],
+      [[118, -32], [134, -24], [142, -12]],
+      [[-76, -86], [-60, -82], [-52, -70]],
+      [[88, 66], [104, 72], [122, 64]],
+    ];
+    for (const crack of fissures) {
+      ctx.strokeStyle = '#120A16';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      crack.forEach(([dx, dy], idx) => {
+        if (idx === 0) ctx.moveTo(centerX + dx, centerY + dy);
+        else ctx.lineTo(centerX + dx, centerY + dy);
+      });
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 98, 32, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
     ctx.restore();
 
     return off;
@@ -275,37 +319,37 @@ export class ArenaRenderer {
     const ctx = off.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
 
-    // Base pietra scura basaltica
-    ctx.fillStyle = '#1B1124';
+    // Base pietra basaltica/ardesia in linea con l'artwork 16-bit vulcanico
+    ctx.fillStyle = '#26202B';
     ctx.fillRect(0, 0, size, size);
 
-    // Piastrelle pixel-art sfalsate con leggera variazione di tono
+    // Mattoni in pietra pixel-art sfalsati con variazioni naturali
     const blocks = [
-      { x: 0, y: 0, w: 32, h: 16, col: '#21152C' },
-      { x: 32, y: 0, w: 32, h: 16, col: '#1D1227' },
-      { x: 0, y: 16, w: 16, h: 16, col: '#1A1023' },
-      { x: 16, y: 16, w: 32, h: 16, col: '#23162F' },
-      { x: 48, y: 16, w: 16, h: 16, col: '#1E1328' },
-      { x: 0, y: 32, w: 32, h: 16, col: '#1F1429' },
-      { x: 32, y: 32, w: 32, h: 16, col: '#241730' },
-      { x: 0, y: 48, w: 20, h: 16, col: '#22162D' },
-      { x: 20, y: 48, w: 28, h: 16, col: '#1C1126' },
-      { x: 48, y: 48, w: 16, h: 16, col: '#20152B' },
+      { x: 0, y: 0, w: 32, h: 16, col: '#2E2734' },
+      { x: 32, y: 0, w: 32, h: 16, col: '#28222E' },
+      { x: 0, y: 16, w: 16, h: 16, col: '#251F2A' },
+      { x: 16, y: 16, w: 32, h: 16, col: '#322A39' },
+      { x: 48, y: 16, w: 16, h: 16, col: '#2B2431' },
+      { x: 0, y: 32, w: 32, h: 16, col: '#2B2431' },
+      { x: 32, y: 32, w: 32, h: 16, col: '#342C3B' },
+      { x: 0, y: 48, w: 20, h: 16, col: '#2F2836' },
+      { x: 20, y: 48, w: 28, h: 16, col: '#27212C' },
+      { x: 48, y: 48, w: 16, h: 16, col: '#2D2633' },
     ];
 
     for (const b of blocks) {
       ctx.fillStyle = b.col;
       ctx.fillRect(b.x, b.y, b.w, b.h);
-      // Bordo superiore leggermente più chiaro (luce radente)
-      ctx.fillStyle = '#2C1D3B';
+      // Bordo superiore leggermente illuminato
+      ctx.fillStyle = '#403649';
       ctx.fillRect(b.x + 1, b.y + 1, b.w - 3, 2);
-      // Fughe scure fra le pietre
-      ctx.fillStyle = '#110918';
+      // Fughe nette scure tra le pietre
+      ctx.fillStyle = '#140F19';
       ctx.fillRect(b.x, b.y + b.h - 2, b.w, 2);
       ctx.fillRect(b.x + b.w - 2, b.y, 2, b.h);
     }
 
-    // Leggera grana pixelata in pietra
+    // Grana pixelata in pietra
     const speckles = [
       [6, 6], [22, 10], [40, 6], [56, 12],
       [10, 22], [28, 24], [44, 20], [58, 26],
@@ -314,7 +358,7 @@ export class ArenaRenderer {
     ];
     for (let i = 0; i < speckles.length; i++) {
       const [sx, sy] = speckles[i];
-      ctx.fillStyle = i % 2 === 0 ? '#2E1F3E' : '#140B1C';
+      ctx.fillStyle = i % 2 === 0 ? '#44394E' : '#18121E';
       ctx.fillRect(sx, sy, 2, 2);
     }
 
@@ -328,17 +372,15 @@ export class ArenaRenderer {
   public hitTestEnemyNameplate(
     screenPos: Vec2,
     viewportW: number,
-    viewportH: number
+    viewportH: number,
+    isDemo: boolean = false
   ): string | null {
-    const { logicalWidth, logicalHeight } = GAME_CONFIG.arena;
-    const scale = Math.min(viewportW / logicalWidth, viewportH / logicalHeight);
-    if (scale <= 0) return null;
-    const offsetX = Math.floor((viewportW - logicalWidth * scale) * 0.5);
-    const offsetY = Math.floor((viewportH - logicalHeight * scale) * 0.5);
+    const tr = computeArenaTransform(viewportW, viewportH, isDemo);
+    if (tr.scale <= 0) return null;
 
-    const lx = (screenPos.x - offsetX) / scale;
-    const ly = (screenPos.y - offsetY) / scale;
-    const pad = 10;
+    const lx = GAME_CONFIG.arena.centerX + (screenPos.x - tr.centerX) / tr.scale;
+    const ly = GAME_CONFIG.arena.centerY + (screenPos.y - tr.centerY) / tr.scale;
+    const pad = 12;
 
     for (const r of this.nameplateRects) {
       if (lx >= r.x - pad && lx <= r.x + r.w + pad && ly >= r.y - pad && ly <= r.y + r.h + pad) {
@@ -489,45 +531,57 @@ export class ArenaRenderer {
   }
 
   public render(ctx: CanvasRenderingContext2D, width: number, height: number, state: RenderState): void {
-    const { logicalWidth, logicalHeight } = GAME_CONFIG.arena;
+    const { centerX, centerY, radiusX } = GAME_CONFIG.arena;
+    const tr = computeArenaTransform(width, height, state.isDemo);
+
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-
-    ctx.fillStyle = GAME_CONFIG.palette.background;
-    ctx.fillRect(0, 0, width, height);
-
-    const scale = Math.min(width / logicalWidth, height / logicalHeight);
-    const offsetX = Math.floor((width - logicalWidth * scale) * 0.5);
-    const offsetY = Math.floor((height - logicalHeight * scale) * 0.5);
-
-    ctx.translate(offsetX, offsetY);
-    ctx.scale(scale, scale);
-
-    if (!state.settings.reduceEffects && (state.shakeX !== 0 || state.shakeY !== 0)) {
-      ctx.translate(Math.round(state.shakeX), Math.round(state.shakeY));
-    }
 
     const assets = getGameAssets();
     const hasBackdrop = Boolean(assets.arenaBackdrop);
 
-    // 1. Sfondo procedurale di fallback solo finché l'immagine 16-bit non è pronta
-    if (!hasBackdrop) {
-      this.drawSkyAndStars(ctx, state);
-    }
+    // Calcola dove cade l'immagine 16-bit vulcanica sullo schermo per estenderla senza MAI mostrare bande nere
+    const imgScale = radiusX / ARENA_IMAGE_GEOMETRY.radiusX;
+    const backdropTopLogicalY = centerY - ARENA_IMAGE_GEOMETRY.centerY * imgScale;
+    const backdropBottomLogicalY = backdropTopLogicalY + ARENA_IMAGE_GEOMETRY.height * imgScale;
+    const backdropTopScreenY = tr.centerY + (backdropTopLogicalY - centerY) * tr.scale;
+    const backdropBottomScreenY = tr.centerY + (backdropBottomLogicalY - centerY) * tr.scale;
 
+    // 0. Estensione vulcanica full-bleed sopra e sotto l'artwork (elimina le bande nere su smartphone verticale!)
+    this.drawFullBleedVolcanicExtension(
+      ctx,
+      width,
+      height,
+      backdropTopScreenY,
+      backdropBottomScreenY,
+      state
+    );
+
+    // 1. Spazio mondo unificato (identico tra desktop 16:9 e smartphone portrait)
     ctx.save();
-    if (state.isDemo) {
-      // Scala 0.78 riempie edge-to-edge 1280x720 e centra perfettamente l'arena tra Logo e 5 tasti 3D
-      ctx.translate(logicalWidth * 0.5, 362);
-      ctx.scale(0.78, 0.78);
-      ctx.translate(-GAME_CONFIG.arena.centerX, -GAME_CONFIG.arena.centerY);
+    ctx.translate(tr.centerX, tr.centerY);
+    ctx.scale(tr.scale, tr.scale);
+    if (!state.settings.reduceEffects && (state.shakeX !== 0 || state.shakeY !== 0)) {
+      ctx.translate(Math.round(state.shakeX), Math.round(state.shakeY));
     }
+    ctx.translate(-centerX, -centerY);
 
-    // 2. Sfondo 16-bit vulcanico + luci torce/lava/vulcani + overlay settori & portale NEUTRA
+    // 2. Sfondo 16-bit vulcanico + luci torce/lava/vulcani + pavimento dinamico settori & portale compatto
     if (hasBackdrop && assets.arenaBackdrop) {
-      this.drawImageArenaBackdrop(ctx, assets.arenaBackdrop, state);
+      const extraBottomLogicalH =
+        backdropBottomScreenY < height - 2
+          ? Math.ceil((height - backdropBottomScreenY) / Math.max(0.05, tr.scale)) + 32
+          : 0;
+      this.drawImageArenaBackdrop(
+        ctx,
+        assets.arenaBackdrop,
+        state,
+        backdropTopScreenY > 2,
+        extraBottomLogicalH
+      );
       this.drawBackdropArenaOverlays(ctx, state);
     } else {
+      this.drawSkyAndStars(ctx, state);
       this.drawVolcanoCraterAndTorches(ctx, state);
       this.drawArenaFloor(ctx, state);
     }
@@ -556,30 +610,112 @@ export class ArenaRenderer {
     // 10. Etichette fluttuanti
     this.drawCallouts(ctx, state);
 
-    ctx.restore();
-
-    // 10b. Braci e scintille quadrate calde che salgono lentamente sull'intera scena
-    if (hasBackdrop && !state.settings.reduceEffects) {
-      this.drawRisingEmbers(ctx, state);
-    }
-
-    // 11. Conto alla rovescia 3-2-1-VIA!
+    // 11. Conto alla rovescia 3-2-1-VIA! centrato sull'arena
     if (state.countdownActive) {
       this.drawCountdown(ctx, state);
     }
 
     ctx.restore();
+
+    // 12. Braci e scintille calde che salgono sull'intero schermo (incluso cielo e primo piano su mobile!)
+    if (hasBackdrop && !state.settings.reduceEffects) {
+      this.drawRisingEmbers(ctx, width, height, state);
+    }
+
+    ctx.restore();
   }
 
-  private drawRisingEmbers(ctx: CanvasRenderingContext2D, state: RenderState): void {
-    const H = GAME_CONFIG.arena.logicalHeight;
+  /**
+   * Estende in modo continuo il cielo notturno stellato sopra i vulcani e il terreno vulcanico
+   * basaltico con crepe di lava sotto l'arena, eliminando completamente le bande sopra/sotto
+   * su smartphone verticale e schermi non 16:9.
+   */
+  private drawFullBleedVolcanicExtension(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    backdropTopScreenY: number,
+    backdropBottomScreenY: number,
+    state: RenderState
+  ): void {
+    const t = state.timeSec;
+    const splitY = Math.max(0, Math.min(height, Math.round((backdropTopScreenY + backdropBottomScreenY) * 0.5)));
+
+    // Cielo vulcanico superiore (si fonde perfettamente col cielo notturno dell'artwork 16-bit)
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, Math.max(140, backdropTopScreenY + 72));
+    skyGrad.addColorStop(0, '#090411');
+    skyGrad.addColorStop(0.55, '#100619');
+    skyGrad.addColorStop(1, '#12081B');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, width, splitY);
+
+    // Base basaltica scura inferiore (fallback sotto l'estensione 16-bit specchiata del terreno)
+    const groundGrad = ctx.createLinearGradient(0, Math.min(height - 80, backdropBottomScreenY - 30), 0, height);
+    groundGrad.addColorStop(0, '#1D121B');
+    groundGrad.addColorStop(0.5, '#140B15');
+    groundGrad.addColorStop(1, '#0C0610');
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, splitY, width, height - splitY);
+
+    // Dettagli cielo superiore quando lo schermo si estende sopra i vulcani (portrait / 16:10)
+    if (backdropTopScreenY > 4) {
+      // Bagliore caldo soffuso all'orizzonte sopra i crateri vulcanici
+      if (this.warmGlowSprite) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const glowPulse = state.settings.reduceEffects ? 0.5 : 0.5 + 0.5 * Math.sin(t * 2.4);
+        const r = Math.max(width * 0.44, 170);
+        ctx.globalAlpha = 0.14 + glowPulse * 0.07;
+        ctx.drawImage(
+          this.warmGlowSprite,
+          Math.round(width * 0.24 - r),
+          Math.round(backdropTopScreenY - r * 0.62),
+          Math.round(r * 2),
+          Math.round(r * 1.45)
+        );
+        ctx.drawImage(
+          this.warmGlowSprite,
+          Math.round(width * 0.78 - r),
+          Math.round(backdropTopScreenY - r * 0.62),
+          Math.round(r * 2),
+          Math.round(r * 1.45)
+        );
+        ctx.restore();
+      }
+
+      // Stelle pixel-art nel cielo notturno superiore
+      const starZoneH = Math.max(24, backdropTopScreenY + 12);
+      for (let i = 0; i < this.stars.length; i++) {
+        const s = this.stars[i];
+        const blink = Math.sin(t * 2.2 + s.phase) > -0.35;
+        if (!blink) continue;
+        const sx = Math.round(((s.x / GAME_CONFIG.arena.logicalWidth) * width));
+        const sy = Math.round(((i * 73 + 19) % Math.max(24, Math.floor(starZoneH))));
+        const alphaFade = Math.max(0.25, 1 - sy / (starZoneH + 24));
+        ctx.save();
+        ctx.globalAlpha = alphaFade;
+        ctx.fillStyle = s.size === 4 ? '#F5EEDC' : '#8A67B5';
+        ctx.fillRect(sx, sy, s.size === 4 ? 3 : 2, s.size === 4 ? 3 : 2);
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawRisingEmbers(
+    ctx: CanvasRenderingContext2D,
+    viewportW: number,
+    viewportH: number,
+    state: RenderState
+  ): void {
     const t = state.timeSec;
     ctx.save();
     for (const e of this.embers) {
-      const y = ((e.y - t * e.speed) % H + H) % H;
-      const heightNorm = y / H;
-      const x = e.x + Math.sin(t * 1.45 + e.phase) * e.drift;
-      const alpha = Math.max(0.18, Math.min(0.92, heightNorm * 1.15));
+      const y = ((e.y * (viewportH / 720) - t * e.speed * 1.1) % viewportH + viewportH) % viewportH;
+      const heightNorm = y / Math.max(1, viewportH);
+      const x =
+        (e.x / GAME_CONFIG.arena.logicalWidth) * viewportW +
+        Math.sin(t * 1.45 + e.phase) * e.drift;
+      const alpha = Math.max(0.18, Math.min(0.9, heightNorm * 1.15));
       ctx.globalAlpha = alpha;
       ctx.fillStyle =
         e.tone === 0 ? '#FFD23F' : e.tone === 1 ? '#FF8A1F' : '#FF5A1F';
@@ -596,7 +732,9 @@ export class ArenaRenderer {
   private drawImageArenaBackdrop(
     ctx: CanvasRenderingContext2D,
     backdrop: HTMLImageElement,
-    state: RenderState
+    state: RenderState,
+    featherTop: boolean,
+    extraBottomLogicalH: number
   ): void {
     const { centerX, centerY, radiusX } = GAME_CONFIG.arena;
     const imgScale = radiusX / ARENA_IMAGE_GEOMETRY.radiusX;
@@ -614,6 +752,73 @@ export class ArenaRenderer {
       Math.round(drawW),
       Math.round(drawH)
     );
+
+    // Estensione 16-bit autentica del terreno vulcanico sotto l'arena su schermi verticali:
+    // specchia e ripete in continuità la fascia inferiore di roccia vulcanica dell'artwork (zero linea di taglio!)
+    if (extraBottomLogicalH > 2 && backdrop.naturalWidth > 0 && backdrop.naturalHeight > 0) {
+      const stripSrcY = Math.floor(backdrop.naturalHeight * 0.875);
+      const stripSrcH = Math.max(16, backdrop.naturalHeight - stripSrcY);
+      const tileH = Math.max(64, Math.round(stripSrcH * imgScale * 1.15));
+      const baseY = Math.round(drawY + drawH);
+      const tilesNeeded = Math.ceil(extraBottomLogicalH / tileH) + 1;
+
+      for (let i = 0; i < tilesNeeded; i++) {
+        const y0 = baseY + i * tileH;
+        const flipV = i % 2 === 0;
+        ctx.save();
+        if (flipV) {
+          ctx.translate(0, y0 + tileH);
+          ctx.scale(1, -1);
+          ctx.drawImage(
+            backdrop,
+            0,
+            stripSrcY,
+            backdrop.naturalWidth,
+            stripSrcH,
+            Math.round(drawX),
+            0,
+            Math.round(drawW),
+            tileH + 1
+          );
+        } else {
+          ctx.drawImage(
+            backdrop,
+            0,
+            stripSrcY,
+            backdrop.naturalWidth,
+            stripSrcH,
+            Math.round(drawX),
+            y0,
+            Math.round(drawW),
+            tileH + 1
+          );
+        }
+        ctx.restore();
+      }
+
+      // Vignettatura atmosferica profonda sul terreno inferiore esteso:
+      // elimina ogni simmetria percepibile e fa risaltare i pulsanti 3D e i controlli touch!
+      const totalExtH = tilesNeeded * tileH;
+      const groundVignette = ctx.createLinearGradient(0, baseY - 26, 0, baseY + totalExtH);
+      groundVignette.addColorStop(0, 'rgba(18, 9, 24, 0)');
+      groundVignette.addColorStop(0.14, 'rgba(16, 8, 22, 0.34)');
+      groundVignette.addColorStop(0.45, 'rgba(13, 6, 19, 0.62)');
+      groundVignette.addColorStop(1, 'rgba(9, 4, 14, 0.84)');
+      ctx.fillStyle = groundVignette;
+      ctx.fillRect(Math.round(drawX) - 4, baseY - 26, Math.round(drawW) + 8, totalExtH + 30);
+    }
+
+    // Sfumatura morbida sul bordo superiore verso il cielo stellato notturno (zero linea di giunzione!)
+    if (featherTop) {
+      const topFeatherH = 88;
+      const topFade = ctx.createLinearGradient(0, drawY - 2, 0, drawY + topFeatherH);
+      topFade.addColorStop(0, 'rgba(18, 8, 27, 1)');
+      topFade.addColorStop(0.32, 'rgba(18, 8, 27, 0.72)');
+      topFade.addColorStop(0.68, 'rgba(18, 8, 27, 0.24)');
+      topFade.addColorStop(1, 'rgba(18, 8, 27, 0)');
+      ctx.fillStyle = topFade;
+      ctx.fillRect(Math.round(drawX) - 4, Math.round(drawY) - 4, Math.round(drawW) + 8, topFeatherH + 6);
+    }
 
     if (this.warmGlowSprite) {
       const t = state.timeSec;
@@ -680,10 +885,11 @@ export class ArenaRenderer {
   }
 
   /**
-   * Overlay dinamici sopra l'arena 16-bit:
-   * - Illumina lo spicchio dove sta atterrando la palla o quello sotto il mirino
-   * - Disegna divisori chiari quando i giocatori vivi != 6 (dopo eliminazioni o partite 2/4/8)
-   * - Anima il portale centrale NEUTRA con particelle viola orbitanti/pulsanti
+   * Pavimento dinamico 16-bit dentro l'anello d'ossidiana dell'arena:
+   * - Sostituisce l'interno statico a 6 spicchi con mattoni basaltici 16-bit puliti così quando i
+   *   giocatori vengono eliminati (6 -> 5 -> 4 -> 3 -> 2) si vedono SOLO i settori reali e le loro
+   *   nuove dimensioni senza vecchie linee fantasma sullo sfondo!
+   * - Disegna il disco centrale della Zona Neutra compatto (grandezza della sfera) e senza scritta.
    */
   private drawBackdropArenaOverlays(ctx: CanvasRenderingContext2D, state: RenderState): void {
     const { centerX, centerY, radiusX, ellipseRatioY, neutralZoneRadius } = GAME_CONFIG.arena;
@@ -711,14 +917,20 @@ export class ArenaRenderer {
       }
     }
 
-    const dynamicLayout = state.sectors.length !== 6;
-
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, centerY, radiusX - 1, radiusY - 1, 0, 0, Math.PI * 2);
     ctx.clip();
 
-    // Evidenziazione semitrasparente degli spicchi attivi (palla in arrivo / mira / layout dinamico)
+    // 1. Pavimento basaltico 16-bit pulito (copre le vecchie 6 linee statiche e la scritta centrale dell'immagine)
+    if (this.stoneFloorCanvas) {
+      ctx.drawImage(this.stoneFloorCanvas, 0, 0);
+    } else {
+      ctx.fillStyle = '#251E2A';
+      ctx.fillRect(centerX - radiusX, centerY - radiusY, radiusX * 2, radiusY * 2);
+    }
+
+    // 2. Spicchi dinamici reali per ogni giocatore vivo (si allargano visivamente a ogni eliminazione!)
     for (const sector of state.sectors) {
       const player = state.players.find((p) => p.id === sector.playerId);
       if (!player) continue;
@@ -727,43 +939,51 @@ export class ArenaRenderer {
       const isIncomingBall = incomingSectorIds.has(player.id);
       const isHumanSector = !state.isDemo && player.id === state.humanId;
 
-      if (dynamicLayout || isAimTarget || isIncomingBall || isHumanSector) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(centerX, centerY);
-        const steps = 24;
-        const start = sector.centerAngle - sector.halfSweep;
-        const end = sector.centerAngle + sector.halfSweep;
-        for (let i = 0; i <= steps; i++) {
-          const a = start + ((end - start) * i) / steps;
-          ctx.lineTo(centerX + Math.cos(a) * radiusX, centerY + Math.sin(a) * radiusY);
-        }
-        ctx.closePath();
-
-        if (isIncomingBall) {
-          const pulse = state.settings.reduceEffects ? 0.6 : 0.5 + 0.5 * Math.sin(t * 10);
-          ctx.fillStyle = `rgba(255, 138, 36, ${0.14 + pulse * 0.12})`;
-          ctx.fill();
-        } else if (isAimTarget) {
-          ctx.fillStyle = 'rgba(57, 255, 136, 0.14)';
-          ctx.fill();
-        } else if (dynamicLayout) {
-          ctx.fillStyle = preset.primaryColor;
-          ctx.globalAlpha = isHumanSector ? 0.18 : 0.11;
-          ctx.fill();
-        } else if (isHumanSector) {
-          ctx.fillStyle = 'rgba(46, 242, 255, 0.08)';
-          ctx.fill();
-        }
-
-        if (isAimTarget || isIncomingBall) {
-          ctx.globalAlpha = 0.8;
-          ctx.strokeStyle = isAimTarget ? '#39FF88' : '#FFAE33';
-          ctx.lineWidth = 3.5;
-          ctx.stroke();
-        }
-        ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(centerX, centerY);
+      const steps = 28;
+      const start = sector.centerAngle - sector.halfSweep;
+      const end = sector.centerAngle + sector.halfSweep;
+      for (let i = 0; i <= steps; i++) {
+        const a = start + ((end - start) * i) / steps;
+        ctx.lineTo(centerX + Math.cos(a) * radiusX, centerY + Math.sin(a) * radiusY);
       }
+      ctx.closePath();
+
+      // Velatura distinta ma coerente con la pietra basaltica 16-bit
+      ctx.fillStyle = preset.primaryColor;
+      ctx.globalAlpha = isIncomingBall
+        ? 0.25
+        : isAimTarget
+        ? 0.24
+        : isHumanSector
+        ? 0.22
+        : 0.14;
+      ctx.fill();
+
+      if (isIncomingBall) {
+        const pulse = state.settings.reduceEffects ? 0.6 : 0.5 + 0.5 * Math.sin(t * 10);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = `rgba(255, 138, 36, ${0.12 + pulse * 0.12})`;
+        ctx.fill();
+      } else if (isAimTarget) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(57, 255, 136, 0.13)';
+        ctx.fill();
+      } else if (isHumanSector) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(46, 242, 255, 0.06)';
+        ctx.fill();
+      }
+
+      if (isAimTarget || isIncomingBall) {
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = isAimTarget ? '#39FF88' : '#FFAE33';
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+      }
+      ctx.restore();
 
       if (state.settings.colorblindMode) {
         const symPos = arenaToLogical({
@@ -781,27 +1001,42 @@ export class ArenaRenderer {
       }
     }
 
-    // Quando il numero di giocatori vivi cambia (es. dopo eliminazioni), ridisegna i confini reali
-    if (dynamicLayout) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(245, 238, 220, 0.72)';
-      ctx.lineWidth = 3;
-      for (const sector of state.sectors) {
-        const a = sector.centerAngle - sector.halfSweep;
-        const inner = arenaToLogical({
-          x: Math.cos(a) * neutralZoneRadius,
-          y: Math.sin(a) * neutralZoneRadius,
-        });
-        const outer = arenaToLogical({ x: Math.cos(a), y: Math.sin(a) });
-        ctx.beginPath();
-        ctx.moveTo(inner.x, inner.y);
-        ctx.lineTo(outer.x, outer.y);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+    // 3. Sottile anello inciso nella pietra come riferimento visivo di profondità
+    ctx.save();
+    ctx.strokeStyle = 'rgba(220, 206, 194, 0.11)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(centerX, centerY, radiusX * 0.66, radiusY * 0.66, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
 
-    // Portale NEUTRA centrale: alone pulsante + particelle viola pixel-art orbitanti lungo il bordo
+    // 4. Linee divisorie nette SOLO per i settori realmente attivi (incisione scura + cresta chiara)
+    ctx.save();
+    for (const sector of state.sectors) {
+      const a = sector.centerAngle - sector.halfSweep;
+      const inner = arenaToLogical({
+        x: Math.cos(a) * neutralZoneRadius,
+        y: Math.sin(a) * neutralZoneRadius,
+      });
+      const outer = arenaToLogical({ x: Math.cos(a), y: Math.sin(a) });
+
+      ctx.strokeStyle = 'rgba(14, 8, 22, 0.88)';
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(inner.x, inner.y);
+      ctx.lineTo(outer.x, outer.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(218, 208, 198, 0.78)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(inner.x, inner.y);
+      ctx.lineTo(outer.x, outer.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 5. Zona Neutra centrale compatta (cerchio della grandezza della sfera, SENZA scritta)
     const nzRx = radiusX * neutralZoneRadius;
     const nzRy = radiusY * neutralZoneRadius;
     const aimNeutral = state.aimZone === 'NEUTRAL' && !state.isDemo;
@@ -810,9 +1045,9 @@ export class ArenaRenderer {
     if (this.purpleGlowSprite) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = (aimNeutral ? 0.42 : 0.24) + portalPulse * 0.16;
-      const gRx = nzRx * (1.26 + portalPulse * 0.08);
-      const gRy = nzRy * (1.26 + portalPulse * 0.08);
+      ctx.globalAlpha = (aimNeutral ? 0.5 : 0.34) + portalPulse * 0.18;
+      const gRx = nzRx * (1.45 + portalPulse * 0.12);
+      const gRy = nzRy * (1.45 + portalPulse * 0.12);
       ctx.drawImage(
         aimNeutral && this.goldGlowSprite ? this.goldGlowSprite : this.purpleGlowSprite,
         Math.round(centerX - gRx),
@@ -824,30 +1059,46 @@ export class ArenaRenderer {
     }
 
     ctx.save();
+    // Interno scuro incassato del piccolo cerchio centrale
+    ctx.fillStyle = aimNeutral ? '#3E1F2A' : '#140822';
+    ctx.beginPath();
+    ctx.ellipse(centerX, centerY, nzRx, nzRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Anello interno soffuso viola/oro
+    ctx.strokeStyle = aimNeutral
+      ? 'rgba(255, 210, 63, 0.55)'
+      : `rgba(139, 92, 246, ${0.35 + portalPulse * 0.25})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(centerX, centerY, nzRx * 0.62, nzRy * 0.62, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Bordo esterno luminoso del cerchio centrale
     ctx.strokeStyle = aimNeutral
       ? '#FFD23F'
-      : `rgba(192, 132, 252, ${0.42 + portalPulse * 0.34})`;
-    ctx.lineWidth = aimNeutral ? 3.5 : 2.5;
+      : `rgba(192, 132, 252, ${0.65 + portalPulse * 0.3})`;
+    ctx.lineWidth = aimNeutral ? 3.2 : 2.6;
     ctx.beginPath();
     ctx.ellipse(centerX, centerY, nzRx, nzRy, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 16 particelle viola pixelate orbitanti e pulsanti attorno al bordo NEUTRA
+    // 10 piccole scintille pixel-art viola orbitanti lungo il bordo del cerchio compatto
     if (!state.settings.reduceEffects) {
-      const orbitCount = 16;
+      const orbitCount = 10;
       const palette = ['#D8B4FE', '#A855F7', '#F3E8FF', '#7C3AED'];
       for (let i = 0; i < orbitCount; i++) {
-        const dir = i % 2 === 0 ? 1 : -0.72;
-        const speed = i % 2 === 0 ? 0.72 : 0.48;
+        const dir = i % 2 === 0 ? 1 : -0.75;
+        const speed = i % 2 === 0 ? 0.9 : 0.58;
         const angle = (i / orbitCount) * Math.PI * 2 + t * speed * dir;
-        const radialWobble = 0.96 + Math.sin(t * 4.5 + i * 1.3) * 0.09;
+        const radialWobble = 0.98 + Math.sin(t * 4.5 + i * 1.3) * 0.1;
         const px = centerX + Math.cos(angle) * nzRx * radialWobble;
         const py =
           centerY +
           Math.sin(angle) * nzRy * radialWobble -
-          Math.abs(Math.sin(t * 3.2 + i)) * 5;
-        const pSize = i % 3 === 0 ? 4 : 3;
-        ctx.globalAlpha = 0.45 + 0.5 * (0.5 + 0.5 * Math.sin(t * 5.2 + i * 0.9));
+          Math.abs(Math.sin(t * 3.4 + i)) * 3;
+        const pSize = i % 3 === 0 ? 3 : 2;
+        ctx.globalAlpha = 0.5 + 0.45 * (0.5 + 0.5 * Math.sin(t * 5.2 + i * 0.9));
         ctx.fillStyle = aimNeutral && i % 2 === 0 ? '#FFD23F' : palette[i % palette.length];
         ctx.fillRect(Math.round(px - pSize / 2), Math.round(py - pSize / 2), pSize, pSize);
       }
@@ -856,6 +1107,15 @@ export class ArenaRenderer {
     ctx.restore();
 
     ctx.restore(); // Fine clip ellisse arena
+
+    // Sottile bordo interno d'ossidiana per fondere perfettamente il pavimento con l'anello runico dell'artwork
+    ctx.save();
+    ctx.strokeStyle = 'rgba(20, 10, 26, 0.78)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
 
     // Arco esterno luminoso pulsante sullo spicchio verso cui si dirige la palla
     if (incomingSectorIds.size > 0) {
@@ -1224,14 +1484,8 @@ export class ArenaRenderer {
     ctx.strokeStyle = '#FF5A1F';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(centerX, centerY, nzRx * 0.72, nzRy * 0.72, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, centerY, nzRx * 0.65, nzRy * 0.65, 0, 0, Math.PI * 2);
     ctx.stroke();
-
-    ctx.fillStyle = 'rgba(245, 238, 220, 0.58)';
-    ctx.font = '10px "Press Start 2P", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('NEUTRA', centerX, centerY);
 
     ctx.restore();
 

@@ -354,6 +354,7 @@ export function sanitizeNickname(raw: string, fallback: string = 'GIOCATORE'): s
 
 /**
  * Calcola la trasformazione prospettica 2.5D dell'ellisse dell'arena su un dato viewport CSS.
+ * Supporta sia desktop/landscape (16:9) sia smartphone verticale (portrait) senza bande nere.
  */
 export function computeArenaTransform(
   viewportWidth: number,
@@ -361,22 +362,48 @@ export function computeArenaTransform(
   isDemo: boolean = false
 ): ArenaTransform {
   const { logicalWidth, logicalHeight, centerX, centerY, radiusX, ellipseRatioY } = GAME_CONFIG.arena;
-  const scale = Math.min(viewportWidth / logicalWidth, viewportHeight / logicalHeight);
-  const offsetX = Math.floor((viewportWidth - logicalWidth * scale) * 0.5);
-  const offsetY = Math.floor((viewportHeight - logicalHeight * scale) * 0.5);
+  const isPortrait = viewportHeight > viewportWidth * 1.05;
 
-  const demoScale = isDemo ? 0.76 : 1.0;
+  if (isPortrait) {
+    // Su smartphone verticale inquadra l'arena + anello d'ossidiana a piena larghezza
+    const portraitFrameW = isDemo ? 945 : 905;
+    const scale = Math.min(viewportWidth / portraitFrameW, viewportHeight / 680);
+    const screenCx = viewportWidth * 0.5;
+    // Su mobile in gioco lascia comodo spazio inferiore per i controlli touch/poteri Diavoletto
+    const screenCy = isDemo ? viewportHeight * 0.455 : viewportHeight * 0.48;
+
+    return {
+      centerX: screenCx,
+      centerY: screenCy,
+      radiusX: radiusX * scale,
+      radiusY: radiusX * ellipseRatioY * scale,
+      scale,
+      offsetX: screenCx - centerX * scale,
+      offsetY: screenCy - centerY * scale,
+      isPortrait: true,
+    };
+  }
+
+  const baseScale = Math.min(viewportWidth / logicalWidth, viewportHeight / logicalHeight);
+  const offsetX = Math.floor((viewportWidth - logicalWidth * baseScale) * 0.5);
+  const offsetY = Math.floor((viewportHeight - logicalHeight * baseScale) * 0.5);
+
+  const demoScale = isDemo ? 0.78 : 1.0;
   const logicalCx = isDemo ? logicalWidth * 0.5 : centerX;
-  const logicalCy = isDemo ? 355 : centerY;
+  const logicalCy = isDemo ? 362 : centerY;
+  const totalScale = baseScale * demoScale;
+  const screenCx = offsetX + logicalCx * baseScale;
+  const screenCy = offsetY + logicalCy * baseScale;
 
   return {
-    centerX: offsetX + logicalCx * scale,
-    centerY: offsetY + logicalCy * scale,
-    radiusX: radiusX * demoScale * scale,
-    radiusY: radiusX * ellipseRatioY * demoScale * scale,
-    scale: scale * demoScale,
-    offsetX,
-    offsetY,
+    centerX: screenCx,
+    centerY: screenCy,
+    radiusX: radiusX * totalScale,
+    radiusY: radiusX * ellipseRatioY * totalScale,
+    scale: totalScale,
+    offsetX: screenCx - centerX * totalScale,
+    offsetY: screenCy - centerY * totalScale,
+    isPortrait: false,
   };
 }
 

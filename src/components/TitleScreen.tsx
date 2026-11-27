@@ -106,17 +106,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   return (
     <>
       {/* Teschio Audio 16-bit ancorato fisso nell'angolo in alto a destra */}
-      <div className="fixed top-2.5 right-3 sm:top-3.5 sm:right-4 z-20 pointer-events-auto">
+      <div
+        className="fixed top-2.5 right-2.5 sm:top-3.5 sm:right-4 z-20 pointer-events-auto"
+        style={{ top: 'max(0.625rem, env(safe-area-inset-top))' }}
+      >
         <AudioSkullButton
           muted={muted}
           onToggleMute={onToggleMute}
-          sizeClass="w-12 h-14 sm:w-14 sm:h-16"
+          sizeClass="w-10 h-12 sm:w-14 sm:h-16"
         />
       </div>
 
-      <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between px-4 py-2 sm:px-6 sm:py-3">
+      <div
+        className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between px-3 py-3 sm:px-6 sm:py-3"
+        style={{
+          paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+          paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+        }}
+      >
         {/* Fascia superiore: Logo 16-bit DEVIL'S BALL con galleggiamento continuo e scintille infuocate */}
-        <div className="relative flex items-start justify-center w-full">
+        <div className="relative flex items-start justify-center w-full pr-6 sm:pr-0">
           <div className="relative logo-float select-none">
             {LOGO_SPARKS.map((sp, idx) => (
               <span
@@ -142,12 +151,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 src={uiUrls.logo}
                 alt="Devil's Ball - 16-Bit Battle Royale"
                 draggable={false}
-                className="w-[310px] sm:w-[420px] md:w-[465px] h-auto pixel-art drop-shadow-[0_6px_0_#0A0310]"
+                className="w-[260px] sm:w-[420px] md:w-[465px] h-auto pixel-art drop-shadow-[0_6px_0_#0A0310]"
               />
             ) : (
               <svg
                 viewBox="0 0 640 144"
-                className="w-[300px] sm:w-[440px] md:w-[480px] h-auto drop-shadow-[0_6px_0_#0A0310]"
+                className="w-[260px] sm:w-[440px] md:w-[480px] h-auto drop-shadow-[0_6px_0_#0A0310]"
                 role="img"
                 aria-label="Devil's Ball"
               >
@@ -179,7 +188,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <div className="flex flex-col items-center gap-2 pointer-events-auto">
             {uiUrls ? (
               <>
-                <div className="flex flex-wrap items-center justify-center gap-3">
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
                   <button
                     type="button"
                     data-start="true"
@@ -195,7 +204,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       alt=""
                       aria-hidden="true"
                       draggable={false}
-                      className="h-12 sm:h-[58px] w-auto pixel-art"
+                      className="h-11 sm:h-[58px] w-auto pixel-art"
                     />
                   </button>
 
@@ -214,12 +223,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       alt=""
                       aria-hidden="true"
                       draggable={false}
-                      className="h-12 sm:h-[58px] w-auto pixel-art"
+                      className="h-11 sm:h-[58px] w-auto pixel-art"
                     />
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-3">
                   <button
                     type="button"
                     aria-label="LOBBY"
@@ -234,7 +243,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       alt=""
                       aria-hidden="true"
                       draggable={false}
-                      className="h-9 sm:h-[42px] w-auto pixel-art"
+                      className="h-8 sm:h-[42px] w-auto pixel-art"
                     />
                   </button>
 
@@ -252,7 +261,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       alt=""
                       aria-hidden="true"
                       draggable={false}
-                      className="h-9 sm:h-[42px] w-auto pixel-art"
+                      className="h-8 sm:h-[42px] w-auto pixel-art"
                     />
                   </button>
 
@@ -270,7 +279,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       alt=""
                       aria-hidden="true"
                       draggable={false}
-                      className="h-9 sm:h-[42px] w-auto pixel-art"
+                      className="h-8 sm:h-[42px] w-auto pixel-art"
                     />
                   </button>
                 </div>
@@ -342,8 +351,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
 
           {/* Unica riga piana dei controlli nel margine sicuro inferiore */}
-          <div className="text-center text-[11px] sm:text-xs font-arcade font-semibold text-[#F5EEDC]/90 tracking-wide pixel-text-shadow">
+          <div className="hidden sm:block text-center text-xs font-arcade font-semibold text-[#F5EEDC]/90 tracking-wide pixel-text-shadow">
             WASD / Stick SX muovi · Mouse / Stick DX mira · Clic/Spazio/A calcia · Q/E o LB/RB effetto · P/Start pausa
+          </div>
+          <div className="sm:hidden text-center text-[11px] font-arcade font-semibold text-[#F5EEDC]/90 tracking-wide pixel-text-shadow">
+            Joystick muovi · Tocca arena per mirare · Bottone calcia
           </div>
         </div>
       </div>

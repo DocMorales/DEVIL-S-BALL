@@ -14,7 +14,7 @@ export const GAME_CONFIG = {
     centerY: 405,
     radiusX: 430,
     ellipseRatioY: 0.55, // Altezza = 55% della larghezza (GDD §8.1)
-    neutralZoneRadius: 0.24, // Disco centrale (frazione del raggio)
+    neutralZoneRadius: 0.075, // Disco centrale compatto della grandezza della sfera
     playerOrbitRadius: 0.78, // Posizione radiale media dei giocatori nei settori
     devilOrbitRadius: 1.24, // Orbita esterna dei diavoletti eliminati
     playerMoveSpeedRad: 2.8, // Velocità angolare automatica del giocatore nel settore (rad/s)

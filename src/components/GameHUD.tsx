@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Flame, Pause, Shield, Smile, Wind, CloudFog, Sparkles, X } from 'lucide-react';
 import { EMOTES } from '../config/gameConfig';
+import { DEVIL_POWER_LABELS } from '../game/devilPowers';
 import type { DevilPowerType, HudSnapshot } from '../game/types';
 import { AudioSkullButton } from './AudioSkullButton';
 
@@ -15,7 +16,7 @@ interface GameHUDProps {
 }
 
 const HornHeartPip: React.FC<{ filled: boolean }> = ({ filled }) => (
-  <svg viewBox="0 0 24 24" className="w-6 h-6 shrink-0" aria-hidden="true">
+  <svg viewBox="0 0 24 24" className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" aria-hidden="true">
     <path
       d="M5 4 L8 8 L12 6 L16 8 L19 4 L20 11 L12 21 L4 11 Z"
       fill={filled ? '#FF5A1F' : '#25103A'}
@@ -95,30 +96,34 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4"
+      className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4"
+      style={{
+        paddingTop: 'max(0.625rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))',
+      }}
       data-testid="game-hud"
     >
       {/* Fascia superiore: 2 cluster compatti ai lati, centro completamente libero */}
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         {/* Top-Left: Vite giocatore + Barra velocità + Scambi */}
-        <div className="bg-[#14061F]/90 border-2 border-[#F5EEDC] px-3 py-2 shadow-[0_4px_0_#0A0310] min-w-[205px]">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-1" aria-label={`Vite rimaste: ${hp?.lives ?? 0}`}>
+        <div className="bg-[#14061F]/90 border-2 border-[#F5EEDC] px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-[0_4px_0_#0A0310] min-w-[168px] sm:min-w-[205px]">
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-0.5 sm:gap-1" aria-label={`Vite rimaste: ${hp?.lives ?? 0}`}>
               {hp && hp.isAlive ? (
                 Array.from({ length: hp.maxLives }).map((_, idx) => (
                   <HornHeartPip key={idx} filled={idx < hp.lives} />
                 ))
               ) : (
-                <span className="font-pixel text-[10px] text-[#FFD23F]">DIAVOLETTO</span>
+                <span className="font-pixel text-[9px] sm:text-[10px] text-[#FFD23F]">DIAVOLETTO</span>
               )}
               {hp?.hasShield && (
-                <Shield className="w-5 h-5 text-[#2EF2FF] ml-1" aria-label="Scudo attivo" />
+                <Shield className="w-4 h-4 sm:w-5 sm:h-5 text-[#2EF2FF] ml-1" aria-label="Scudo attivo" />
               )}
             </div>
 
             <div className="text-right tabular-nums">
-              <div className="font-pixel text-[9px] text-[#F5EEDC]/70">SCAMBI</div>
-              <div className="font-pixel text-sm text-[#FFD23F] leading-tight" data-testid="rally-count">
+              <div className="font-pixel text-[8px] sm:text-[9px] text-[#F5EEDC]/70">SCAMBI</div>
+              <div className="font-pixel text-xs sm:text-sm text-[#FFD23F] leading-tight" data-testid="rally-count">
                 {hud.rallyCount}
               </div>
             </div>
@@ -201,7 +206,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
         {/* Top-Right: Pulsanti utility Muto [M], Emote, Pausa [P] */}
         <div className="flex flex-col items-end gap-2">
-          <div className="flex items-center gap-2 pointer-events-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
             <button
               type="button"
               tabIndex={-1}
@@ -211,15 +216,15 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               }}
               aria-label="Apri emote"
               title="Emote"
-              className="pixel-btn bg-[#210C33] hover:bg-[#351552] text-[#FFD23F] w-11 h-11 flex items-center justify-center"
+              className="pixel-btn bg-[#210C33] hover:bg-[#351552] text-[#FFD23F] w-9 h-9 sm:w-11 sm:h-11 flex items-center justify-center"
             >
-              <Smile className="w-5 h-5" />
+              <Smile className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
 
             <AudioSkullButton
               muted={muted}
               onToggleMute={onToggleMute}
-              sizeClass="w-11 h-12"
+              sizeClass="w-10 h-11 sm:w-11 sm:h-12"
               tabIndex={-1}
             />
 
@@ -232,9 +237,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               }}
               aria-label="Pausa"
               title="Pausa [P]"
-              className="pixel-btn bg-[#210C33] hover:bg-[#351552] text-[#F5EEDC] w-11 h-11 flex items-center justify-center"
+              className="pixel-btn bg-[#210C33] hover:bg-[#351552] text-[#F5EEDC] w-9 h-9 sm:w-11 sm:h-11 flex items-center justify-center"
             >
-              <Pause className="w-5 h-5" />
+              <Pause className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
 
@@ -273,50 +278,84 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       </div>
 
-      {/* Fascia inferiore: Dock poteri Diavoletto se eliminato, oppure stato mira tastiera compatto */}
+      {/* Fascia inferiore: Dock poteri Diavoletto con prenotazione se eliminato, oppure stato mira compatto */}
       <div className="flex items-end justify-center">
         {hp && !hp.isAlive ? (
-          <div className="pointer-events-auto bg-[#14061F]/95 border-2 border-[#FF5A1F] px-3 py-2.5 shadow-[0_5px_0_#0A0310] max-w-full">
-            <div className="flex items-center justify-between gap-4 mb-2">
-              <span className="font-pixel text-[10px] text-[#FFD23F]">
-                POTERI DIAVOLETTO
-              </span>
-              <span className="font-pixel text-[9px] text-[#2EF2FF] tabular-nums">
-                {hud.devilCanCast ? 'PRONTO!' : hud.devilLockReason ?? 'IN ATTESA'}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {DEVIL_POWERS.map((dp) => (
-                <button
-                  key={dp.type}
-                  type="button"
-                  tabIndex={-1}
-                  disabled={!hud.devilCanCast}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onCastDevilPower(dp.type);
-                  }}
-                  className={`pixel-btn px-3 py-2 text-left flex items-center gap-2 ${
-                    hud.devilCanCast
-                      ? 'bg-[#2A1044] hover:bg-[#421969] text-[#F5EEDC]'
-                      : 'bg-[#1A0A28] text-[#F5EEDC]/40 border-[#F5EEDC]/35 cursor-not-allowed'
-                  }`}
-                >
-                  <span style={{ color: hud.devilCanCast ? dp.accent : undefined }}>{dp.icon}</span>
-                  <div>
-                    <div className="font-pixel text-[9px] whitespace-nowrap">
-                      [{dp.keyLabel}] {dp.name}
-                    </div>
-                    <div className="font-arcade text-[11px] opacity-80 leading-tight whitespace-nowrap">
-                      {dp.hint}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
+          <div
+            className="pointer-events-auto bg-[#14061F]/95 border-2 border-[#FF5A1F] px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-[0_5px_0_#0A0310] w-full max-w-[660px]"
+            data-testid="devil-powers-dock"
+          >
+            {!hud.devilsEnabled ? (
+              <div className="text-center font-pixel text-[10px] text-[#F5EEDC]/70 py-1">
+                DIAVOLETTI DISATTIVATI IN QUESTA PARTITA
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span className="font-pixel text-[9px] sm:text-[10px] text-[#FFD23F]">
+                    POTERI DIAVOLETTO
+                  </span>
+                  <span
+                    className={`font-pixel text-[8px] sm:text-[9px] tabular-nums ${
+                      hud.queuedDevilPower
+                        ? 'text-[#FFD23F]'
+                        : hud.devilCanCast
+                        ? 'text-[#39FF88]'
+                        : 'text-[#2EF2FF]'
+                    }`}
+                    data-testid="devil-status-text"
+                  >
+                    {hud.queuedDevilPower
+                      ? `PRENOTATO: ${DEVIL_POWER_LABELS[hud.queuedDevilPower]} · ${hud.devilLockReason ?? 'IN PARTENZA!'}`
+                      : hud.devilCanCast
+                      ? 'PRONTO! CLICCA PER LANCIARE'
+                      : `PRENOTA · ${hud.devilLockReason ?? 'IN ATTESA'}`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
+                  {DEVIL_POWERS.map((dp) => {
+                    const isBooked = hud.queuedDevilPower === dp.type;
+                    return (
+                      <button
+                        key={dp.type}
+                        type="button"
+                        tabIndex={-1}
+                        aria-pressed={isBooked}
+                        data-testid={`devil-power-${dp.type}`}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onCastDevilPower(dp.type);
+                        }}
+                        className={`pixel-btn px-2.5 py-2 sm:px-3 text-left flex items-center gap-2 cursor-pointer transition-colors ${
+                          isBooked
+                            ? 'bg-[#461A70] hover:bg-[#57228A] text-[#F5EEDC] border-[#FFD23F] ring-2 ring-[#FFD23F]/60'
+                            : hud.devilCanCast
+                            ? 'bg-[#2A1044] hover:bg-[#421969] text-[#F5EEDC]'
+                            : 'bg-[#1F0B33] hover:bg-[#31134F] text-[#F5EEDC]/85 border-[#F5EEDC]/55'
+                        }`}
+                      >
+                        <span style={{ color: dp.accent }}>{dp.icon}</span>
+                        <div className="min-w-0">
+                          <div className="font-pixel text-[8px] sm:text-[9px] whitespace-nowrap flex items-center gap-1">
+                            <span>[{dp.keyLabel}] {dp.name}</span>
+                          </div>
+                          <div
+                            className={`font-arcade text-[10px] sm:text-[11px] leading-tight whitespace-nowrap ${
+                              isBooked ? 'text-[#FFD23F] font-bold' : 'opacity-80'
+                            }`}
+                          >
+                            {isBooked ? 'PRENOTATO (annulla)' : dp.hint}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         ) : (
-          <div className="flex items-center gap-3 text-xs font-arcade font-semibold text-[#F5EEDC]/85 pixel-text-shadow">
+          <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs font-arcade font-semibold text-[#F5EEDC]/85 pixel-text-shadow">
             <span>
               Mira:{' '}
               {hud.aimZone === 'ENEMY_SECTOR' ? (

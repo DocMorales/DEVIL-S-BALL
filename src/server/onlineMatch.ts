@@ -15,6 +15,7 @@ import {
   canCastDevilPower,
   checkFlameZoneRebound,
   createDevilDisturbance,
+  resolveDevilPowerBooking,
 } from '../game/devilPowers.ts';
 import {
   applyLifeLossToPlayer,
@@ -206,6 +207,7 @@ export class OnlineMatchSession {
         walkPhase: 0,
         devilCooldownSec: 0,
         devilNextBotActionSec: 4 + Math.random() * 4,
+        queuedDevilPower: null,
         eliminationOrder: null,
         emoteText: null,
         emoteTimer: 0,
@@ -446,12 +448,41 @@ export class OnlineMatchSession {
   }
 
   public handleClientDevilPower(clientId: string, power: DevilPowerType): boolean {
-    if (this.status !== 'playing') return false;
+    if (this.status !== 'playing' || !this.config.devilsEnabled) return false;
     const seatId = this.clientToSeat.get(clientId);
     if (!seatId) return false;
     const caster = this.players.find((p) => p.id === seatId);
-    if (!caster) return false;
-    return this.tryActivateDevilPower(caster, power);
+    if (!caster || caster.isAlive) return false;
+
+    const check = canCastDevilPower({
+      caster,
+      devilsEnabled: this.config.devilsEnabled,
+      activeDisturbance: this.activeDisturbance,
+      nowMs: this.simTimeMs,
+      lastLifeLossMs: this.lastLifeLossMs,
+      balls: this.balls,
+      isPausedOrTransition: this.countdownTimer > 0 || this.pauseTransitionTimer > 0,
+    });
+
+    const booking = resolveDevilPowerBooking({
+      currentQueued: caster.queuedDevilPower ?? null,
+      requestedPower: power,
+      canCastNow: check.canCast,
+      canBook: !caster.isAlive && this.config.devilsEnabled,
+    });
+
+    if (booking.action === 'cast_now') {
+      caster.queuedDevilPower = null;
+      return this.tryActivateDevilPower(caster, power);
+    }
+
+    if (booking.action === 'booked' || booking.action === 'cancelled') {
+      caster.queuedDevilPower = booking.nextQueued;
+      this.stateDirty = true;
+      return true;
+    }
+
+    return false;
   }
 
   public handleClientEmote(clientId: string, label: string): void {
@@ -1103,6 +1134,14 @@ export class OnlineMatchSession {
 
       if (p.devilCooldownSec > 0) {
         p.devilCooldownSec = Math.max(0, p.devilCooldownSec - dt);
+      }
+
+      if (p.queuedDevilPower) {
+        const fired = this.tryActivateDevilPower(p, p.queuedDevilPower);
+        if (fired) {
+          p.queuedDevilPower = null;
+          continue;
+        }
       }
 
       if (!p.isHuman && p.devilCooldownSec <= 0) {

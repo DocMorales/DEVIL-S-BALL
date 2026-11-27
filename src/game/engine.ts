@@ -15,6 +15,7 @@ import {
   canCastDevilPower,
   checkFlameZoneRebound,
   createDevilDisturbance,
+  resolveDevilPowerBooking,
 } from './devilPowers';
 import {
   applyLifeLossToPlayer,
@@ -278,7 +279,7 @@ export class DevilsBallEngine {
     if (this.screen !== 'playing' || this.isDemo) return false;
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
-    const enemyId = this.renderer.hitTestEnemyNameplate(screenPos, w, h);
+    const enemyId = this.renderer.hitTestEnemyNameplate(screenPos, w, h, this.isDemo);
     if (!enemyId) return false;
 
     const sec = this.sectors.find((s) => s.playerId === enemyId);
@@ -610,12 +611,50 @@ export class DevilsBallEngine {
   public triggerHumanDevilPower(type: DevilPowerType): boolean {
     if (this.screen !== 'playing' || this.isDemo) return false;
     const human = this.getLocalPlayer();
-    if (!human) return false;
+    if (!human || human.isAlive || !this.lobby.devilsEnabled) return false;
+
+    const check = canCastDevilPower({
+      caster: human,
+      devilsEnabled: this.lobby.devilsEnabled,
+      activeDisturbance: this.activeDisturbance,
+      nowMs: this.simTimeMs,
+      lastLifeLossMs: this.lastLifeLossMs,
+      balls: this.balls,
+      isPausedOrTransition:
+        (this.onlineMode ? this.onlineCountdownActive : this.countdownTimer > 0) ||
+        this.pauseTransitionTimer > 0,
+    });
+
+    const booking = resolveDevilPowerBooking({
+      currentQueued: human.queuedDevilPower ?? null,
+      requestedPower: type,
+      canCastNow: check.canCast,
+      canBook: !human.isAlive && this.lobby.devilsEnabled,
+    });
+
     if (this.onlineMode) {
+      human.queuedDevilPower = booking.nextQueued;
+      if (booking.action === 'booked' || booking.action === 'cancelled') {
+        this.sound.playUiClick();
+      }
       this.onlineCallbacks?.onSendDevilPower(type);
+      this.emitHud(true);
+      return booking.action !== 'ignored';
+    }
+
+    if (booking.action === 'cast_now') {
+      human.queuedDevilPower = null;
+      return this.tryActivateDevilPower(human, type);
+    }
+
+    if (booking.action === 'booked' || booking.action === 'cancelled') {
+      human.queuedDevilPower = booking.nextQueued;
+      this.sound.playUiClick();
+      this.emitHud(true);
       return true;
     }
-    return this.tryActivateDevilPower(human, type);
+
+    return false;
   }
 
   public destroy(): void {
@@ -676,6 +715,7 @@ export class DevilsBallEngine {
         walkPhase: 0,
         devilCooldownSec: 0,
         devilNextBotActionSec: 4 + Math.random() * 4,
+        queuedDevilPower: null,
         eliminationOrder: null,
         emoteText: null,
         emoteTimer: 0,
@@ -1715,6 +1755,16 @@ export class DevilsBallEngine {
         p.devilCooldownSec = Math.max(0, p.devilCooldownSec - dt);
       }
 
+      // Se il giocatore Diavoletto ha prenotato un potere, lo attiva automaticamente appena il timing è valido
+      if (p.queuedDevilPower) {
+        const fired = this.tryActivateDevilPower(p, p.queuedDevilPower);
+        if (fired) {
+          p.queuedDevilPower = null;
+          this.emitHud(true);
+          continue;
+        }
+      }
+
       if (!p.isHuman && p.devilCooldownSec <= 0) {
         p.devilNextBotActionSec -= dt;
         if (p.devilNextBotActionSec <= 0) {
@@ -2098,6 +2148,8 @@ export class DevilsBallEngine {
     const tutSec = Math.ceil(this.tutorialTimeLeftSec);
     const distKey = activeDist ? `${activeDist.type}:${activeDist.remainingSec.toFixed(1)}` : 'none';
 
+    const queuedDevilPower = human && !human.isAlive ? human.queuedDevilPower ?? null : null;
+
     const hudKey = [
       this.screen,
       this.isDemo ? 1 : 0,
@@ -2111,6 +2163,8 @@ export class DevilsBallEngine {
       distKey,
       devilCanCast ? 1 : 0,
       devilLockReason ?? '',
+      queuedDevilPower ?? '',
+      this.lobby.devilsEnabled ? 1 : 0,
       human
         ? `${human.isAlive ? 1 : 0}:${human.lives}:${human.hasShield ? 1 : 0}:${Math.ceil(human.devilCooldownSec)}`
         : 'none',
@@ -2144,6 +2198,8 @@ export class DevilsBallEngine {
       activeDisturbance: activeDist,
       devilLockReason,
       devilCanCast,
+      devilsEnabled: this.lobby.devilsEnabled,
+      queuedDevilPower,
       humanPlayer: human
         ? {
             id: human.id,

@@ -48,6 +48,7 @@ export interface ArenaTransform {
   scale: number;
   offsetX: number;
   offsetY: number;
+  isPortrait?: boolean;
 }
 
 export interface PlayerState {
@@ -77,6 +78,7 @@ export interface PlayerState {
   // Diavoletto
   devilCooldownSec: number;
   devilNextBotActionSec: number;
+  queuedDevilPower?: DevilPowerType | null;
   eliminationOrder: number | null; // 1 = primo eliminato, etc.
   // Emote
   emoteText: string | null;
@@ -198,6 +200,8 @@ export interface HudSnapshot {
   } | null;
   devilLockReason: string | null;
   devilCanCast: boolean;
+  devilsEnabled: boolean;
+  queuedDevilPower: DevilPowerType | null;
   humanPlayer: {
     id: string;
     name: string;
