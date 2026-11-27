@@ -187,6 +187,10 @@ export class DevilsBallEngine {
         const h = this.canvas.clientHeight || window.innerHeight;
         return computeArenaTransform(w, h, this.isDemo);
       },
+      isDevilMode: () => {
+        const human = this.getLocalPlayer();
+        return Boolean(human && !human.isAlive);
+      },
       onCheckNameplateTap: (screenPos) => this.handleNameplateTap(screenPos),
       onAimSet: (arenaPos) => {
         this.aimPos = clampAimPoint(arenaPos);
@@ -750,6 +754,9 @@ export class DevilsBallEngine {
   private update(dt: number): void {
     this.elapsedSec += dt;
 
+    // Interroga sempre il controller (Gamepad API) così Start funziona anche in pausa
+    this.input.pollGamepad(performance.now());
+
     this.renderer.updateParticles(dt);
     if (this.shakeTrauma > 0) {
       this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.4);
@@ -777,13 +784,16 @@ export class DevilsBallEngine {
 
     this.simTimeMs += dt * 1000;
 
-    // Aggiorna mirino con frecce da tastiera quando non si muove il mouse
+    // Aggiorna mirino con frecce da tastiera o stick destro del controller
     if (!this.isDemo && this.screen === 'playing') {
       const aimVec = this.input.getKeyboardAimVector();
       if (aimVec.x !== 0 || aimVec.y !== 0) {
+        const aimSpeed = this.input.isGamepadConnected()
+          ? GAME_CONFIG.gamepad.aimSpeed
+          : GAME_CONFIG.aim.keyboardSpeed;
         this.aimPos = clampAimPoint({
-          x: this.aimPos.x + aimVec.x * GAME_CONFIG.aim.keyboardSpeed * dt,
-          y: this.aimPos.y + aimVec.y * GAME_CONFIG.aim.keyboardSpeed * dt,
+          x: this.aimPos.x + aimVec.x * aimSpeed * dt,
+          y: this.aimPos.y + aimVec.y * aimSpeed * dt,
         });
         this.tutorialAimDone = true;
       }
@@ -889,20 +899,26 @@ export class DevilsBallEngine {
     const isFog =
       this.activeDisturbance?.type === 'fog' && this.simTimeMs <= this.activeDisturbance.endMs;
 
-    // Scie visive delle palle in volo
+    // Scie infuocate delle palle in volo (intensità proporzionale alla velocità del tiro)
     const speedRatio = this.getSpeedRatio();
     if (!this.settings.reduceEffects) {
       for (const ball of this.balls) {
         const ev = evaluateBallPosition(ball, this.simTimeMs, isFog);
-        if (Math.random() < 0.35 + speedRatio * 0.55) {
+        const fireIntensity = ball.isFireball ? 1 : speedRatio;
+        if (Math.random() < 0.42 + fireIntensity * 0.55) {
           const trailColor = ball.isFireball
-            ? '#FF5A1F'
+            ? Math.random() < 0.45
+              ? '#FFD23F'
+              : '#FF5A1F'
             : ball.isGlowingChaos
             ? '#FFD23F'
-            : ball.curve !== 'straight'
-            ? '#6B2CFF'
-            : '#2EF2FF';
-          this.renderer.spawnTrailDot(ev.ground, ev.heightPx, trailColor, ball.isFireball ? 7 : 5);
+            : fireIntensity > 0.35
+            ? Math.random() < 0.5
+              ? '#FF7B1F'
+              : '#FFD23F'
+            : '#FF9B26';
+          const dotSize = ball.isFireball ? 7 : Math.round(4 + fireIntensity * 3);
+          this.renderer.spawnTrailDot(ev.ground, ev.heightPx, trailColor, dotSize);
         }
       }
     }
@@ -1128,15 +1144,23 @@ export class DevilsBallEngine {
       const ev = evaluateBallPosition(ball, this.simTimeMs, isFog);
 
       const speedRatio = this.getSpeedRatio();
-      if (!this.settings.reduceEffects && Math.random() < 0.35 + speedRatio * 0.55) {
-        const trailColor = ball.isFireball
-          ? '#FF5A1F'
-          : ball.isGlowingChaos
-          ? '#FFD23F'
-          : ball.curve !== 'straight'
-          ? '#6B2CFF'
-          : '#2EF2FF';
-        this.renderer.spawnTrailDot(ev.ground, ev.heightPx, trailColor, ball.isFireball ? 7 : 5);
+      if (!this.settings.reduceEffects) {
+        const fireIntensity = ball.isFireball ? 1 : speedRatio;
+        if (Math.random() < 0.42 + fireIntensity * 0.55) {
+          const trailColor = ball.isFireball
+            ? Math.random() < 0.45
+              ? '#FFD23F'
+              : '#FF5A1F'
+            : ball.isGlowingChaos
+            ? '#FFD23F'
+            : fireIntensity > 0.35
+            ? Math.random() < 0.5
+              ? '#FF7B1F'
+              : '#FFD23F'
+            : '#FF9B26';
+          const dotSize = ball.isFireball ? 7 : Math.round(4 + fireIntensity * 3);
+          this.renderer.spawnTrailDot(ev.ground, ev.heightPx, trailColor, dotSize);
+        }
       }
 
       if (ball.bounceWaypoint && !ball.bounceTriggered && ev.progress >= 0.5) {

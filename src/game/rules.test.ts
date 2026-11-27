@@ -43,7 +43,12 @@ import {
   rollNextChaosGlowThreshold,
 } from './chaosPowerups';
 import { chooseBotAimPoint, chooseBotTarget, planBotResponse } from './botAI';
-import { analyzeSwipePoints } from './inputController';
+import {
+  analyzeSwipePoints,
+  applyRadialDeadzone,
+  sampleGamepadState,
+  type GamepadButtonLike,
+} from './inputController';
 import {
   generateRoomCode,
   interpolateRemotePosition,
@@ -715,6 +720,66 @@ test('RoomManager supports forcedCode and getRoomStateForClient for browser Host
   assert.equal(state!.hostClientId, 'host_browser');
 
   mgr.destroyAll();
+});
+
+// ============================================================================
+// TEST CONTROLLER / JOYSTICK (GAMEPAD API)
+// ============================================================================
+
+test('applyRadialDeadzone and sampleGamepadState map analog sticks, D-Pad, triggers and buttons accurately', () => {
+  // Deadzone elimina drift lieve e riscala linearmente fino a 1
+  const drift = applyRadialDeadzone(0.08, -0.09, 0.18);
+  assert.deepEqual(drift, { x: 0, y: 0 });
+
+  const fullRight = applyRadialDeadzone(1, 0, 0.18);
+  assert.ok(Math.abs(fullRight.x - 1) < 1e-6);
+  assert.ok(Math.abs(fullRight.y) < 1e-6);
+
+  const midStick = applyRadialDeadzone(0.59, 0, 0.18);
+  assert.ok(Math.abs(midStick.x - 0.5) < 1e-6);
+
+  // Controller disconnesso -> tutto azzerato
+  const disconnected = sampleGamepadState(null);
+  assert.equal(disconnected.connected, false);
+  assert.deepEqual(disconnected.move, { x: 0, y: 0 });
+  assert.equal(disconnected.kick, false);
+
+  const makeButtons = (pressedIndices: number[], values: Record<number, number> = {}): GamepadButtonLike[] =>
+    Array.from({ length: 16 }, (_, idx) => ({
+      pressed: pressedIndices.includes(idx),
+      value: values[idx] ?? (pressedIndices.includes(idx) ? 1 : 0),
+    }));
+
+  // Stick SX diagonale + Stick DX mira + RT analogico (btn 7) + LB (btn 4) + Start (btn 9)
+  const padActive = sampleGamepadState({
+    connected: true,
+    axes: [0.8, -0.8, -0.9, 0.4],
+    buttons: makeButtons([4, 9], { 7: 0.65 }),
+  });
+  assert.equal(padActive.connected, true);
+  assert.ok(Math.hypot(padActive.move.x, padActive.move.y) <= 1.0001);
+  assert.ok(padActive.move.x > 0.5 && padActive.move.y < -0.5);
+  assert.ok(padActive.aim.x < -0.5 && padActive.aim.y > 0.1);
+  assert.equal(padActive.kick, true);
+  assert.equal(padActive.curveLeft, true);
+  assert.equal(padActive.curveRight, false);
+  assert.equal(padActive.pause, true);
+
+  // D-Pad + tasti frontali A/B/X/Y (anche per poteri Diavoletto)
+  const padDpad = sampleGamepadState({
+    connected: true,
+    axes: [0, 0, 0, 0],
+    buttons: makeButtons([0, 1, 2, 3, 5, 12, 14]),
+  });
+  assert.ok(padDpad.move.x < -0.6 && padDpad.move.y < -0.6);
+  assert.equal(padDpad.kick, true);
+  assert.equal(padDpad.curveRight, true);
+  assert.equal(padDpad.resetCurve, true);
+  assert.equal(padDpad.cycleTarget, true);
+  assert.equal(padDpad.devilWind, true);
+  assert.equal(padDpad.devilFlame, true);
+  assert.equal(padDpad.devilFog, true);
+  assert.equal(padDpad.devilBounce, true);
 });
 
 

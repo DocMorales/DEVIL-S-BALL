@@ -94,6 +94,13 @@ export const GAME_CONFIG = {
     maxSpeedErrorBonus: 0.04, // + fino a 0,04 raggi in base alla velocità palla
   },
 
+  // Controlli Gamepad / Joystick hardware (Gamepad API)
+  gamepad: {
+    stickDeadzone: 0.18, // Zona morta radiale stick analogici
+    triggerThreshold: 0.35, // Soglia pressione grilletti analogici LT/RT
+    aimSpeed: 1.3, // Velocità mirino con stick destro (raggi/s)
+  },
+
   // Rete online e validazione Host (Passo 5)
   network: {
     posSendIntervalMs: 110, // ~9 Hz (8-10 al secondo solo in movimento)

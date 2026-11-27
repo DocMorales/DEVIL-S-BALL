@@ -13,6 +13,7 @@ export interface DragVisualState {
 
 export interface InputCallbacks {
   getArenaTransform: () => ArenaTransform;
+  isDevilMode?: () => boolean;
   onCheckNameplateTap: (screenPos: Vec2) => boolean;
   onAimSet: (arenaPos: Vec2, source: 'mouse' | 'touch') => void;
   onKickPress: (timeMs: number) => void;
@@ -22,6 +23,135 @@ export interface InputCallbacks {
   onDevilPowerKey: (power: DevilPowerType) => void;
   onTogglePause: () => void;
   onToggleMute: () => void;
+}
+
+export interface GamepadButtonLike {
+  pressed: boolean;
+  value: number;
+}
+
+export interface GamepadLike {
+  connected: boolean;
+  axes: readonly number[];
+  buttons: readonly GamepadButtonLike[];
+}
+
+export interface SampledGamepadState {
+  connected: boolean;
+  move: Vec2;
+  aim: Vec2;
+  kick: boolean;
+  curveLeft: boolean;
+  curveRight: boolean;
+  cycleTarget: boolean;
+  resetCurve: boolean;
+  pause: boolean;
+  devilWind: boolean;
+  devilFlame: boolean;
+  devilFog: boolean;
+  devilBounce: boolean;
+}
+
+/**
+ * Applica una zona morta radiale con riscalatura fluida [deadzone..1] -> [0..1],
+ * così il movimento analogico del joystick è preciso e senza drift al centro.
+ */
+export function applyRadialDeadzone(
+  x: number,
+  y: number,
+  deadzone: number = GAME_CONFIG.gamepad.stickDeadzone
+): Vec2 {
+  const mag = Math.hypot(x, y);
+  if (!Number.isFinite(mag) || mag <= deadzone) {
+    return { x: 0, y: 0 };
+  }
+  const clamped = Math.min(1, mag);
+  const scaled = (clamped - deadzone) / Math.max(0.001, 1 - deadzone);
+  return {
+    x: (x / mag) * scaled,
+    y: (y / mag) * scaled,
+  };
+}
+
+function isGamepadButtonDown(
+  buttons: readonly GamepadButtonLike[],
+  index: number,
+  threshold: number = GAME_CONFIG.gamepad.triggerThreshold
+): boolean {
+  const btn = buttons[index];
+  if (!btn) return false;
+  return Boolean(btn.pressed || btn.value >= threshold);
+}
+
+/**
+ * Funzione pura che legge lo stato di un controller standard (Xbox, PlayStation, Switch, USB/BT)
+ * e lo traduce in vettori normalizzati e azioni di gioco.
+ */
+export function sampleGamepadState(pad: GamepadLike | null | undefined): SampledGamepadState {
+  if (!pad || !pad.connected) {
+    return {
+      connected: false,
+      move: { x: 0, y: 0 },
+      aim: { x: 0, y: 0 },
+      kick: false,
+      curveLeft: false,
+      curveRight: false,
+      cycleTarget: false,
+      resetCurve: false,
+      pause: false,
+      devilWind: false,
+      devilFlame: false,
+      devilFog: false,
+      devilBounce: false,
+    };
+  }
+
+  const axes = pad.axes ?? [];
+  const buttons = pad.buttons ?? [];
+  const dz = GAME_CONFIG.gamepad.stickDeadzone;
+  const trig = GAME_CONFIG.gamepad.triggerThreshold;
+
+  // Stick sinistro (axes 0, 1) + Croce direzionale D-Pad (buttons 12-15)
+  const leftStick = applyRadialDeadzone(axes[0] ?? 0, axes[1] ?? 0, dz);
+  let mx = leftStick.x;
+  let my = leftStick.y;
+  if (isGamepadButtonDown(buttons, 12, 0.5)) my -= 1; // D-Pad Su
+  if (isGamepadButtonDown(buttons, 13, 0.5)) my += 1; // D-Pad Giù
+  if (isGamepadButtonDown(buttons, 14, 0.5)) mx -= 1; // D-Pad Sinistra
+  if (isGamepadButtonDown(buttons, 15, 0.5)) mx += 1; // D-Pad Destra
+
+  const moveMag = Math.hypot(mx, my);
+  const move = moveMag > 1 ? { x: mx / moveMag, y: my / moveMag } : { x: mx, y: my };
+
+  // Stick destro (axes 2, 3) per mira libera nell'arena
+  const aim = applyRadialDeadzone(axes[2] ?? 0, axes[3] ?? 0, dz);
+
+  const btnA = isGamepadButtonDown(buttons, 0, 0.5);
+  const btnB = isGamepadButtonDown(buttons, 1, 0.5);
+  const btnX = isGamepadButtonDown(buttons, 2, 0.5);
+  const btnY = isGamepadButtonDown(buttons, 3, 0.5);
+  const btnLB = isGamepadButtonDown(buttons, 4, 0.5);
+  const btnRB = isGamepadButtonDown(buttons, 5, 0.5);
+  const btnLT = isGamepadButtonDown(buttons, 6, trig);
+  const btnRT = isGamepadButtonDown(buttons, 7, trig);
+  const btnStart = isGamepadButtonDown(buttons, 9, 0.5);
+  const btnR3 = isGamepadButtonDown(buttons, 11, 0.5);
+
+  return {
+    connected: true,
+    move,
+    aim,
+    kick: btnA || btnX || btnRT,
+    curveLeft: btnLB,
+    curveRight: btnRB,
+    cycleTarget: btnY || btnLT,
+    resetCurve: btnB || btnR3,
+    pause: btnStart,
+    devilWind: btnA,
+    devilFlame: btnB,
+    devilFog: btnX,
+    devilBounce: btnY,
+  };
 }
 
 /**
@@ -70,12 +200,12 @@ export function analyzeSwipePoints(
 
 /**
  * Modulo InputController:
- * - Movimento giocatore: tastiera WASD (diagonali normalizzate) + vettore virtuale mobile (joystick / croce)
- * - Mira libera: mouse sul canvas (prioritario al movimento), frecce direzionali da tastiera,
+ * - Movimento giocatore: tastiera WASD (diagonali normalizzate) + vettore virtuale mobile + Gamepad (Stick SX / D-Pad)
+ * - Mira libera: mouse sul canvas, frecce direzionali da tastiera, stick destro Gamepad,
  *   oppure dito dedicato sul campo touch (pointerId separato; il mirino resta dove lasciato)
- * - Calcio: clic sinistro mouse o Spazio (su mobile il pulsante CALCIO dedicato)
- * - Bersaglio rapido: Tab o clic/tocco sulla targhetta di un avversario
- * - Curva: Q/E (toggle sinistra/destra)
+ * - Calcio: clic sinistro mouse, Spazio, oppure A / X / RT su controller (su mobile il pulsante CALCIO dedicato)
+ * - Bersaglio rapido: Tab, Y / LT su controller, o clic/tocco sulla targhetta di un avversario
+ * - Curva: Q/E o LB/RB su controller (toggle sinistra/destra)
  */
 export class InputController {
   private element: HTMLElement;
@@ -83,6 +213,10 @@ export class InputController {
   private keysHeld = new Set<string>();
   private enabled = true;
   private virtualMove: Vec2 = { x: 0, y: 0 };
+  private gamepadMove: Vec2 = { x: 0, y: 0 };
+  private gamepadAim: Vec2 = { x: 0, y: 0 };
+  private gamepadConnected = false;
+  private prevPadState: SampledGamepadState = sampleGamepadState(null);
   private touchAimPointerId: number | null = null;
   private touchAimStartScreen: Vec2 | null = null;
   private touchAimMoved = false;
@@ -107,6 +241,8 @@ export class InputController {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
+    window.addEventListener('gamepadconnected', this.handleGamepadConnected);
+    window.addEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
@@ -117,46 +253,137 @@ export class InputController {
     }
   }
 
+  public isGamepadConnected(): boolean {
+    return this.gamepadConnected;
+  }
+
   public setVirtualMoveVector(vec: Vec2): void {
     this.virtualMove = normalizeMoveInput(vec);
   }
 
   /**
-   * Restituisce il vettore di movimento normalizzato (WASD + controlli mobile).
+   * Interroga l'API Gamepad del browser a ogni frame (supporta controller collegati anche prima del caricamento).
+   */
+  public pollGamepad(nowMs: number): void {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return;
+    }
+
+    const pads = navigator.getGamepads();
+    let activePad: GamepadLike | null = null;
+    if (pads) {
+      for (let i = 0; i < pads.length; i++) {
+        const p = pads[i];
+        if (p && p.connected) {
+          activePad = p;
+          break;
+        }
+      }
+    }
+
+    const next = sampleGamepadState(activePad);
+    const prev = this.prevPadState;
+    this.gamepadConnected = next.connected;
+
+    if (!next.connected) {
+      this.gamepadMove = { x: 0, y: 0 };
+      this.gamepadAim = { x: 0, y: 0 };
+      this.prevPadState = next;
+      return;
+    }
+
+    // Pausa sempre attiva con Start anche quando la partita è in pausa
+    if (next.pause && !prev.pause) {
+      this.callbacks.onTogglePause();
+      this.prevPadState = next;
+      return;
+    }
+
+    if (!this.enabled) {
+      this.gamepadMove = { x: 0, y: 0 };
+      this.gamepadAim = { x: 0, y: 0 };
+      this.prevPadState = next;
+      return;
+    }
+
+    this.gamepadMove = next.move;
+    this.gamepadAim = next.aim;
+
+    const inDevilMode = this.callbacks.isDevilMode?.() ?? false;
+    if (inDevilMode) {
+      if (next.devilWind && !prev.devilWind) this.callbacks.onDevilPowerKey('wind');
+      if (next.devilFlame && !prev.devilFlame) this.callbacks.onDevilPowerKey('flame');
+      if (next.devilFog && !prev.devilFog) this.callbacks.onDevilPowerKey('fog');
+      if (next.devilBounce && !prev.devilBounce) this.callbacks.onDevilPowerKey('bounce');
+    } else {
+      if (next.kick && !prev.kick) {
+        this.callbacks.onKickPress(nowMs);
+      }
+      if (next.curveLeft && !prev.curveLeft) {
+        this.callbacks.onToggleCurve('left');
+      }
+      if (next.curveRight && !prev.curveRight) {
+        this.callbacks.onToggleCurve('right');
+      }
+      if (next.cycleTarget && !prev.cycleTarget) {
+        this.callbacks.onTabCycleTarget();
+      }
+      if (next.resetCurve && !prev.resetCurve) {
+        this.callbacks.onResetCurve();
+      }
+    }
+
+    this.prevPadState = next;
+  }
+
+  /**
+   * Restituisce il vettore di movimento normalizzato (WASD + controlli mobile + Gamepad).
    */
   public getMoveVector(): Vec2 {
     if (!this.enabled) return { x: 0, y: 0 };
 
-    let x = this.virtualMove.x;
-    let y = this.virtualMove.y;
+    let x = this.virtualMove.x + this.gamepadMove.x;
+    let y = this.virtualMove.y + this.gamepadMove.y;
 
     if (this.keysHeld.has('KeyA')) x -= 1;
     if (this.keysHeld.has('KeyD')) x += 1;
     if (this.keysHeld.has('KeyW')) y -= 1;
     if (this.keysHeld.has('KeyS')) y += 1;
 
-    return normalizeMoveInput({ x, y });
+    const mag = Math.hypot(x, y);
+    if (mag < 0.001) return { x: 0, y: 0 };
+    if (mag > 1) {
+      return { x: x / mag, y: y / mag };
+    }
+    return { x, y };
   }
 
   /**
-   * Restituisce il vettore di spostamento mirino da tastiera (Frecce direzionali).
+   * Restituisce il vettore di spostamento mirino (Frecce tastiera + Stick destro Gamepad).
    */
   public getKeyboardAimVector(): Vec2 {
     if (!this.enabled) return { x: 0, y: 0 };
 
-    let x = 0;
-    let y = 0;
+    let x = this.gamepadAim.x;
+    let y = this.gamepadAim.y;
     if (this.keysHeld.has('ArrowLeft')) x -= 1;
     if (this.keysHeld.has('ArrowRight')) x += 1;
     if (this.keysHeld.has('ArrowUp')) y -= 1;
     if (this.keysHeld.has('ArrowDown')) y += 1;
 
-    return normalizeMoveInput({ x, y });
+    const mag = Math.hypot(x, y);
+    if (mag < 0.001) return { x: 0, y: 0 };
+    if (mag > 1) {
+      return { x: x / mag, y: y / mag };
+    }
+    return { x, y };
   }
 
   public clearState(): void {
     this.keysHeld.clear();
     this.virtualMove = { x: 0, y: 0 };
+    this.gamepadMove = { x: 0, y: 0 };
+    this.gamepadAim = { x: 0, y: 0 };
     this.touchAimPointerId = null;
     this.touchAimStartScreen = null;
     this.touchAimMoved = false;
@@ -173,8 +400,21 @@ export class InputController {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    window.removeEventListener('gamepadconnected', this.handleGamepadConnected);
+    window.removeEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
   }
+
+  private handleGamepadConnected = (): void => {
+    this.gamepadConnected = true;
+  };
+
+  private handleGamepadDisconnected = (): void => {
+    this.gamepadConnected = false;
+    this.gamepadMove = { x: 0, y: 0 };
+    this.gamepadAim = { x: 0, y: 0 };
+    this.prevPadState = sampleGamepadState(null);
+  };
 
   private getLocalPoint(e: PointerEvent): Vec2 {
     const rect = this.element.getBoundingClientRect();
