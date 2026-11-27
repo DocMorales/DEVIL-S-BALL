@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" shape-rendering="crispEdges">
+  <rect width="64" height="64" fill="#0D0812"/>
+  <rect x="4" y="4" width="56" height="56" fill="#1C161F" stroke="#5F5359" stroke-width="2"/>
+  <!-- Volcanic glow -->
+  <rect x="14" y="14" width="36" height="36" fill="#3A1510"/>
+  <!-- Devil horns -->
+  <polygon points="16,22 10,8 24,16" fill="#E8551B"/>
+  <polygon points="15,18 12,11 21,16" fill="#FFD23F"/>
+  <polygon points="48,22 54,8 40,16" fill="#E8551B"/>
+  <polygon points="49,18 52,11 43,16" fill="#FFD23F"/>
+  <!-- Flaming ball -->
+  <rect x="18" y="18" width="28" height="28" fill="#E8551B"/>
+  <rect x="20" y="16" width="24" height="32" fill="#E8551B"/>
+  <rect x="16" y="20" width="32" height="24" fill="#E8551B"/>
+  <rect x="20" y="20" width="24" height="24" fill="#FF7A29"/>
+  <rect x="24" y="22" width="16" height="16" fill="#FFD23F"/>
+  <!-- Fierce arcade eyes -->
+  <rect x="22" y="28" width="6" height="4" fill="#0D0812"/>
+  <rect x="36" y="28" width="6" height="4" fill="#0D0812"/>
+  <rect x="24" y="29" width="2" height="2" fill="#FFF7C4"/>
+  <rect x="38" y="29" width="2" height="2" fill="#FFF7C4"/>
+  <!-- Grin -->
+  <rect x="24" y="38" width="16" height="3" fill="#0D0812"/>
+  <rect x="26" y="38" width="3" height="2" fill="#F5EEDC"/>
+  <rect x="35" y="38" width="3" height="2" fill="#F5EEDC"/>
+</svg>

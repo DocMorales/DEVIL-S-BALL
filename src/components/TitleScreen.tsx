@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Globe } from 'lucide-react';
+import { Flame, Globe, Play } from 'lucide-react';
 import { getGameAssets, type UiAssetUrls } from '../theme/assetLoader';
 import { AudioSkullButton } from './AudioSkullButton';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
   muted: boolean;
+  hasSavedRun: boolean;
+  savedRunGirone?: number;
   onQuickStart: () => void;
+  onOpenRun: () => void;
+  onContinueRun: () => void;
   onOpenOnline: () => void;
   onOpenLobby: () => void;
   onOpenSettings: () => void;
@@ -34,7 +39,11 @@ const LOGO_SPARKS: ReadonlyArray<{
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   muted,
+  hasSavedRun,
+  savedRunGirone = 1,
   onQuickStart,
+  onOpenRun,
+  onContinueRun,
   onOpenOnline,
   onOpenLobby,
   onOpenSettings,
@@ -105,6 +114,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <>
+      {/* Pulsante Installa App PWA nell'angolo in alto a sinistra (visibile solo se installabile) */}
+      <div
+        className="fixed top-2.5 left-2.5 sm:top-3.5 sm:left-4 z-20 pointer-events-auto"
+        style={{ top: 'max(0.625rem, env(safe-area-inset-top))' }}
+      >
+        <PWAInstallButton compact />
+      </div>
+
       {/* Teschio Audio 16-bit ancorato fisso nell'angolo in alto a destra */}
       <div
         className="fixed top-2.5 right-2.5 sm:top-3.5 sm:right-4 z-20 pointer-events-auto"
@@ -210,6 +227,34 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
                   <button
                     type="button"
+                    data-testid="open-run-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenRun();
+                    }}
+                    className="forge-btn arcade-forge-btn forge-btn-copper font-pixel text-xs sm:text-sm h-11 sm:h-[58px] px-4 sm:px-6 tracking-wide whitespace-nowrap flex items-center justify-center gap-2 select-none"
+                  >
+                    <Flame className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-[#FFD23F] shrink-0 drop-shadow-[1px_2px_0_#2b0709]" />
+                    MODALITÀ RUN
+                  </button>
+
+                  {hasSavedRun && (
+                    <button
+                      type="button"
+                      data-testid="title-continue-run-btn"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onContinueRun();
+                      }}
+                      className="forge-btn arcade-forge-btn forge-btn-emerald font-pixel text-xs sm:text-[13px] h-11 sm:h-[58px] px-4 sm:px-5 tracking-wide whitespace-nowrap flex items-center justify-center gap-1.5 select-none"
+                    >
+                      <Play className="w-4 h-4 shrink-0 fill-current drop-shadow-[1px_2px_0_#072613]" />
+                      CONTINUA (G{savedRunGirone}/5)
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
                     data-testid="open-online-btn"
                     aria-label="GIOCA ONLINE"
                     onClick={(e) => {
@@ -298,6 +343,32 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   >
                     GIOCA CONTRO I BOT
                   </button>
+
+                  <button
+                    type="button"
+                    data-testid="open-run-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenRun();
+                    }}
+                    className="forge-btn forge-btn-copper font-pixel text-xs sm:text-sm px-5 py-3.5 tracking-wide whitespace-nowrap flex items-center gap-2"
+                  >
+                    <Flame className="w-4 h-4 text-[#FFD23F]" /> MODALITÀ RUN
+                  </button>
+
+                  {hasSavedRun && (
+                    <button
+                      type="button"
+                      data-testid="title-continue-run-btn"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onContinueRun();
+                      }}
+                      className="forge-btn forge-btn-emerald font-pixel text-xs px-4 py-3.5 tracking-wide whitespace-nowrap flex items-center gap-1.5"
+                    >
+                      <Play className="w-4 h-4" /> CONTINUA (G{savedRunGirone}/5)
+                    </button>
+                  )}
 
                   <button
                     type="button"

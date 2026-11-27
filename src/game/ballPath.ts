@@ -25,10 +25,17 @@ export function vecLength(v: Vec2): number {
 /**
  * Calcola la posizione deterministica della palla in un dato istante (uguale per tutti i dispositivi, GDD §3.2 & §14).
  */
+export interface BallIndicatorOptions {
+  ignoreCurveDelay?: boolean;
+  ignoreFog?: boolean;
+  denseFogLastMs?: number;
+}
+
 export function evaluateBallPosition(
   flight: BallFlight,
   nowMs: number,
-  isFogActive: boolean = false
+  isFogActive: boolean = false,
+  options?: BallIndicatorOptions
 ): EvaluatedBall {
   const elapsed = nowMs - flight.startMs;
   const rawProgress = flight.durationMs > 0 ? elapsed / flight.durationMs : 1;
@@ -99,11 +106,22 @@ export function evaluateBallPosition(
   const heightMult = flight.flameRebounded ? 0.65 : flight.isServe ? 1.15 : 1.0;
   const heightPx = 4 * t * (1 - t) * peakHeight * heightMult;
 
-  // Visibilità dell'indicatore di caduta (GDD §3.3.3 & §4 Nebbia)
-  const appearAt = flight.curve === 'straight' ? 0 : GAME_CONFIG.ball.curveIndicatorDelayRatio;
-  const indicatorVisible = !isFogActive && t >= appearAt;
-  const indicatorProgress =
+  // Visibilità dell'indicatore di caduta (GDD §3.3.3 & §4 Nebbia + hook Run)
+  const effectiveFog = isFogActive && !options?.ignoreFog;
+  const denseFogMs = options?.ignoreFog ? 0 : (options?.denseFogLastMs ?? 0);
+  const appearAt =
+    flight.curve === 'straight' || options?.ignoreCurveDelay
+      ? 0
+      : GAME_CONFIG.ball.curveIndicatorDelayRatio;
+
+  let indicatorVisible = !effectiveFog && t >= appearAt;
+  let indicatorProgress =
     appearAt >= 1 ? 1 : clamp((t - appearAt) / (1 - appearAt), 0, 1);
+
+  if (denseFogMs > 0) {
+    indicatorVisible = indicatorVisible && remainingMs <= denseFogMs;
+    indicatorProgress = clamp(1 - remainingMs / denseFogMs, 0, 1);
+  }
 
   return {
     ground,

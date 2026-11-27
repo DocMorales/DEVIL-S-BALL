@@ -79,6 +79,13 @@ export interface RenderState {
   duelSuddenDeath: boolean;
   speedRatio: number;
   isVictoryCelebration: boolean;
+  runVisuals?: {
+    ignoreCurveDelay?: boolean;
+    ignoreFog?: boolean;
+    denseFogLastMs?: number;
+    catchRadiusMult?: number;
+    aimErrorRadiusMult?: number;
+  } | null;
 }
 
 export function arenaToLogical(pos: Vec2): Vec2 {
@@ -123,6 +130,8 @@ export class ArenaRenderer {
   private nameplateRects: NameplateLogicalRect[] = [];
   private prevKickingIds = new Set<string>();
   private lastDustSpawnMs = new Map<string, number>();
+  private lastSectorCount = 0;
+  private sectorResizeFlashTimer = 0;
 
   constructor() {
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -259,16 +268,28 @@ export class ArenaRenderer {
     const ctx = off.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
 
+    const padX = 5;
+    const padY = 4;
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, centerY, radiusX + padX, radiusY + padY, 0, 0, Math.PI * 2);
     ctx.clip();
     ctx.fillStyle = '#251E2A';
-    ctx.fillRect(centerX - radiusX, centerY - radiusY, radiusX * 2, radiusY * 2);
+    ctx.fillRect(
+      centerX - radiusX - padX,
+      centerY - radiusY - padY,
+      (radiusX + padX) * 2,
+      (radiusY + padY) * 2
+    );
     const pat = ctx.createPattern(stoneTile, 'repeat');
     if (pat) {
       ctx.fillStyle = pat;
-      ctx.fillRect(centerX - radiusX, centerY - radiusY, radiusX * 2, radiusY * 2);
+      ctx.fillRect(
+        centerX - radiusX - padX,
+        centerY - radiusY - padY,
+        (radiusX + padX) * 2,
+        (radiusY + padY) * 2
+      );
     }
 
     // Leggera profondità radiale 2.5D verso il bordo esterno in ossidiana
@@ -523,6 +544,9 @@ export class ArenaRenderer {
   }
 
   public updateParticles(dt: number): void {
+    if (this.sectorResizeFlashTimer > 0) {
+      this.sectorResizeFlashTimer = Math.max(0, this.sectorResizeFlashTimer - dt);
+    }
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
@@ -1169,6 +1193,23 @@ export class ArenaRenderer {
     const radiusY = radiusX * ellipseRatioY;
     const t = state.timeSec;
 
+    // Rileva riduzione numero settori (es. 6 -> 5 -> 4 -> 3 -> 2) per animare un lampo di forgiatura sui nuovi confini
+    const activeSectorCount = state.sectors.length;
+    if (activeSectorCount !== this.lastSectorCount) {
+      if (
+        !state.isDemo &&
+        this.lastSectorCount > 0 &&
+        activeSectorCount > 0 &&
+        activeSectorCount < this.lastSectorCount
+      ) {
+        this.sectorResizeFlashTimer = 0.95;
+      }
+      this.lastSectorCount = activeSectorCount;
+    }
+    const resizeFlash = state.settings.reduceEffects
+      ? 0
+      : Math.min(1, this.sectorResizeFlashTimer / 0.95);
+
     let aimedEnemyId: string | null = null;
     if (!state.isDemo && state.aimZone === 'ENEMY_SECTOR') {
       const zone = classifyArenaPoint(state.aimPos, state.sectors);
@@ -1190,21 +1231,23 @@ export class ArenaRenderer {
       }
     }
 
+    // Clip leggermente esteso (+3px) per coprire al 100% qualsiasi residuo delle 6 linee statiche dell'artwork di sfondo
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(centerX, centerY, radiusX - 1, radiusY - 1, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, centerY, radiusX + 3, radiusY + 2, 0, 0, Math.PI * 2);
     ctx.clip();
 
-    // 1. Pavimento basaltico 16-bit pulito (copre le vecchie 6 linee statiche e la scritta centrale dell'immagine)
+    // 1. Pavimento basaltico 16-bit pulito (copre completamente le vecchie 6 sezioni statiche e la scritta centrale)
     if (this.stoneFloorCanvas) {
       ctx.drawImage(this.stoneFloorCanvas, 0, 0);
     } else {
       ctx.fillStyle = '#251E2A';
-      ctx.fillRect(centerX - radiusX, centerY - radiusY, radiusX * 2, radiusY * 2);
+      ctx.fillRect(centerX - radiusX - 4, centerY - radiusY - 4, (radiusX + 4) * 2, (radiusY + 4) * 2);
     }
 
-    // 2. Spicchi dinamici reali per ogni giocatore vivo (si allargano visivamente a ogni eliminazione!)
-    for (const sector of state.sectors) {
+    // 2. Spicchi dinamici reali per ogni giocatore vivo: tinta pietra distinta + arco perimetrale colorato
+    for (let sIdx = 0; sIdx < state.sectors.length; sIdx++) {
+      const sector = state.sectors[sIdx];
       const player = state.players.find((p) => p.id === sector.playerId);
       if (!player) continue;
       const preset = CHARACTER_PRESETS[player.presetId % CHARACTER_PRESETS.length];
@@ -1215,47 +1258,85 @@ export class ArenaRenderer {
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(centerX, centerY);
-      const steps = 28;
+      const steps = Math.max(28, Math.round((sector.halfSweep * 2 * 36) / Math.PI));
       const start = sector.centerAngle - sector.halfSweep;
       const end = sector.centerAngle + sector.halfSweep;
       for (let i = 0; i <= steps; i++) {
         const a = start + ((end - start) * i) / steps;
-        ctx.lineTo(centerX + Math.cos(a) * radiusX, centerY + Math.sin(a) * radiusY);
+        ctx.lineTo(
+          centerX + Math.cos(a) * (radiusX + 3),
+          centerY + Math.sin(a) * (radiusY + 2)
+        );
       }
       ctx.closePath();
 
-      // Velatura distinta ma coerente con la pietra basaltica 16-bit
+      // Alternanza leggera di luce pietra fra spicchi adiacenti per staccare nettamente le nuove dimensioni
+      ctx.fillStyle = sIdx % 2 === 0 ? 'rgba(255, 245, 230, 0.045)' : 'rgba(8, 3, 14, 0.14)';
+      ctx.fill();
+
+      // Tinta pietra distinta e ben leggibile del personaggio proprietario dello spicchio
       ctx.fillStyle = preset.primaryColor;
       ctx.globalAlpha = isIncomingBall
-        ? 0.25
+        ? 0.34
         : isAimTarget
-        ? 0.24
+        ? 0.32
         : isHumanSector
-        ? 0.22
-        : 0.14;
+        ? 0.29
+        : 0.22;
       ctx.fill();
 
       if (isIncomingBall) {
         const pulse = state.settings.reduceEffects ? 0.6 : 0.5 + 0.5 * Math.sin(t * 10);
         ctx.globalAlpha = 1;
-        ctx.fillStyle = `rgba(255, 138, 36, ${0.12 + pulse * 0.12})`;
+        ctx.fillStyle = `rgba(255, 138, 36, ${0.14 + pulse * 0.12})`;
         ctx.fill();
       } else if (isAimTarget) {
         ctx.globalAlpha = 1;
-        ctx.fillStyle = 'rgba(57, 255, 136, 0.13)';
+        ctx.fillStyle = 'rgba(57, 255, 136, 0.15)';
         ctx.fill();
       } else if (isHumanSector) {
         ctx.globalAlpha = 1;
-        ctx.fillStyle = 'rgba(46, 242, 255, 0.06)';
+        ctx.fillStyle = 'rgba(46, 242, 255, 0.07)';
         ctx.fill();
       }
 
-      if (isAimTarget || isIncomingBall) {
-        ctx.globalAlpha = 0.85;
-        ctx.strokeStyle = isAimTarget ? '#39FF88' : '#FFAE33';
-        ctx.lineWidth = 3.5;
-        ctx.stroke();
+      if (resizeFlash > 0) {
+        ctx.globalAlpha = resizeFlash * 0.18;
+        ctx.fillStyle = '#FFD23F';
+        ctx.fill();
       }
+
+      // Arco colorato lungo il bordo esterno dello spicchio (mostra a colpo d'occhio quanto si è allargata ogni zona!)
+      ctx.globalAlpha = isAimTarget || isIncomingBall ? 0.96 : isHumanSector ? 0.88 : 0.72;
+      ctx.strokeStyle = isAimTarget
+        ? '#39FF88'
+        : isIncomingBall
+        ? '#FFAE33'
+        : isHumanSector
+        ? '#2EF2FF'
+        : preset.primaryColor;
+      ctx.lineWidth = isAimTarget || isIncomingBall ? 7 : isHumanSector ? 6.5 : 5.5;
+      ctx.beginPath();
+      ctx.ellipse(centerX, centerY, radiusX - 4, radiusY - 3, 0, start + 0.012, end - 0.012);
+      ctx.stroke();
+
+      // Tacca mediana incisa sul pavimento dello spicchio (si sposta dinamicamente al centro della nuova sezione)
+      const midIn = arenaToLogical({
+        x: Math.cos(sector.centerAngle) * 0.84,
+        y: Math.sin(sector.centerAngle) * 0.84,
+      });
+      const midOut = arenaToLogical({
+        x: Math.cos(sector.centerAngle) * 0.94,
+        y: Math.sin(sector.centerAngle) * 0.94,
+      });
+      ctx.globalAlpha = 0.45;
+      ctx.strokeStyle = preset.primaryColor;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(midIn.x, midIn.y);
+      ctx.lineTo(midOut.x, midOut.y);
+      ctx.stroke();
+
       ctx.restore();
 
       if (state.settings.colorblindMode) {
@@ -1276,14 +1357,14 @@ export class ArenaRenderer {
 
     // 3. Sottile anello inciso nella pietra come riferimento visivo di profondità
     ctx.save();
-    ctx.strokeStyle = 'rgba(220, 206, 194, 0.11)';
+    ctx.strokeStyle = 'rgba(220, 206, 194, 0.14)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(centerX, centerY, radiusX * 0.66, radiusY * 0.66, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
-    // 4. Linee divisorie nette SOLO per i settori realmente attivi (incisione scura + cresta chiara)
+    // 4. Solchi divisori scolpiti nella pietra SOLO lungo i confini dei settori attivi (6 -> 5 -> 4 -> 3 -> 2)
     ctx.save();
     for (const sector of state.sectors) {
       const a = sector.centerAngle - sector.halfSweep;
@@ -1291,25 +1372,40 @@ export class ArenaRenderer {
         x: Math.cos(a) * neutralZoneRadius,
         y: Math.sin(a) * neutralZoneRadius,
       });
-      const outer = arenaToLogical({ x: Math.cos(a), y: Math.sin(a) });
+      const outer = arenaToLogical({ x: Math.cos(a) * 1.01, y: Math.sin(a) * 1.01 });
 
-      ctx.strokeStyle = 'rgba(14, 8, 22, 0.88)';
-      ctx.lineWidth = 5.5;
+      // Solco d'ossidiana scura profondo
+      ctx.strokeStyle = 'rgba(10, 5, 16, 0.96)';
+      ctx.lineWidth = 8.5;
       ctx.beginPath();
       ctx.moveTo(inner.x, inner.y);
       ctx.lineTo(outer.x, outer.y);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(218, 208, 198, 0.78)';
-      ctx.lineWidth = 2.4;
+      // Cresta pietra chiara ben leggibile
+      ctx.strokeStyle =
+        resizeFlash > 0
+          ? `rgba(255, 224, 118, ${0.88 + resizeFlash * 0.12})`
+          : 'rgba(242, 234, 220, 0.92)';
+      ctx.lineWidth = resizeFlash > 0 ? 3.8 : 3;
       ctx.beginPath();
       ctx.moveTo(inner.x, inner.y);
       ctx.lineTo(outer.x, outer.y);
       ctx.stroke();
+
+      // Lampo dorato lungo le nuove linee quando le zone si riducono dopo un'eliminazione
+      if (resizeFlash > 0) {
+        ctx.strokeStyle = `rgba(255, 128, 32, ${resizeFlash * 0.65})`;
+        ctx.lineWidth = 10 * resizeFlash + 4;
+        ctx.beginPath();
+        ctx.moveTo(inner.x, inner.y);
+        ctx.lineTo(outer.x, outer.y);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
-    // 5. Zona Neutra centrale compatta (cerchio della grandezza della sfera, SENZA scritta)
+    // 5. Zona Neutra centrale compatta: cerchio esatto della grandezza della sfera (~44px), SENZA scritta
     const nzRx = radiusX * neutralZoneRadius;
     const nzRy = radiusY * neutralZoneRadius;
     const aimNeutral = state.aimZone === 'NEUTRAL' && !state.isDemo;
@@ -1318,9 +1414,9 @@ export class ArenaRenderer {
     if (this.purpleGlowSprite) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = (aimNeutral ? 0.5 : 0.34) + portalPulse * 0.18;
-      const gRx = nzRx * (1.45 + portalPulse * 0.12);
-      const gRy = nzRy * (1.45 + portalPulse * 0.12);
+      ctx.globalAlpha = (aimNeutral ? 0.42 : 0.24) + portalPulse * 0.12;
+      const gRx = nzRx * (1.16 + portalPulse * 0.06);
+      const gRy = nzRy * (1.16 + portalPulse * 0.06);
       ctx.drawImage(
         aimNeutral && this.goldGlowSprite ? this.goldGlowSprite : this.purpleGlowSprite,
         Math.round(centerX - gRx),
@@ -1332,48 +1428,44 @@ export class ArenaRenderer {
     }
 
     ctx.save();
-    // Interno scuro incassato del piccolo cerchio centrale
-    ctx.fillStyle = aimNeutral ? '#3E1F2A' : '#140822';
+    // Interno scuro incassato del piccolo cerchio centrale (grandezza sfera)
+    ctx.fillStyle = aimNeutral ? '#3E1F2A' : '#130720';
     ctx.beginPath();
     ctx.ellipse(centerX, centerY, nzRx, nzRy, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Anello interno soffuso viola/oro
+    // Sottile anello interno incassato
     ctx.strokeStyle = aimNeutral
       ? 'rgba(255, 210, 63, 0.55)'
-      : `rgba(139, 92, 246, ${0.35 + portalPulse * 0.25})`;
-    ctx.lineWidth = 2;
+      : `rgba(139, 92, 246, ${0.32 + portalPulse * 0.22})`;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.ellipse(centerX, centerY, nzRx * 0.62, nzRy * 0.62, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, centerY, nzRx * 0.58, nzRy * 0.58, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Bordo esterno luminoso del cerchio centrale
+    // Bordo esterno nitido del cerchio centrale (stessa impronta della sfera)
     ctx.strokeStyle = aimNeutral
       ? '#FFD23F'
-      : `rgba(192, 132, 252, ${0.65 + portalPulse * 0.3})`;
-    ctx.lineWidth = aimNeutral ? 3.2 : 2.6;
+      : `rgba(192, 132, 252, ${0.72 + portalPulse * 0.24})`;
+    ctx.lineWidth = aimNeutral ? 2.8 : 2.2;
     ctx.beginPath();
     ctx.ellipse(centerX, centerY, nzRx, nzRy, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 10 piccole scintille pixel-art viola orbitanti lungo il bordo del cerchio compatto
+    // 6 micro-scintille pixel-art viola aderenti al bordo del piccolo cerchio
     if (!state.settings.reduceEffects) {
-      const orbitCount = 10;
-      const palette = ['#D8B4FE', '#A855F7', '#F3E8FF', '#7C3AED'];
+      const orbitCount = 6;
+      const palette = ['#D8B4FE', '#A855F7', '#F3E8FF'];
       for (let i = 0; i < orbitCount; i++) {
         const dir = i % 2 === 0 ? 1 : -0.75;
-        const speed = i % 2 === 0 ? 0.9 : 0.58;
+        const speed = i % 2 === 0 ? 0.95 : 0.62;
         const angle = (i / orbitCount) * Math.PI * 2 + t * speed * dir;
-        const radialWobble = 0.98 + Math.sin(t * 4.5 + i * 1.3) * 0.1;
-        const px = centerX + Math.cos(angle) * nzRx * radialWobble;
-        const py =
-          centerY +
-          Math.sin(angle) * nzRy * radialWobble -
-          Math.abs(Math.sin(t * 3.4 + i)) * 3;
-        const pSize = i % 3 === 0 ? 3 : 2;
-        ctx.globalAlpha = 0.5 + 0.45 * (0.5 + 0.5 * Math.sin(t * 5.2 + i * 0.9));
+        const px = centerX + Math.cos(angle) * nzRx;
+        const py = centerY + Math.sin(angle) * nzRy - Math.abs(Math.sin(t * 3.2 + i)) * 2;
+        const pSize = 2;
+        ctx.globalAlpha = 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(t * 5 + i));
         ctx.fillStyle = aimNeutral && i % 2 === 0 ? '#FFD23F' : palette[i % palette.length];
-        ctx.fillRect(Math.round(px - pSize / 2), Math.round(py - pSize / 2), pSize, pSize);
+        ctx.fillRect(Math.round(px - 1), Math.round(py - 1), pSize, pSize);
       }
       ctx.globalAlpha = 1;
     }
@@ -1381,13 +1473,22 @@ export class ArenaRenderer {
 
     ctx.restore(); // Fine clip ellisse arena
 
-    // Sottile bordo interno d'ossidiana per fondere perfettamente il pavimento con l'anello runico dell'artwork
+    // Bordo interno d'ossidiana + perni di giunzione sui confini dei settori attivi
     ctx.save();
-    ctx.strokeStyle = 'rgba(20, 10, 26, 0.78)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(18, 8, 24, 0.9)';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, centerY, radiusX + 2, radiusY + 1.5, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    for (const sector of state.sectors) {
+      const a = sector.centerAngle - sector.halfSweep;
+      const cap = arenaToLogical({ x: Math.cos(a), y: Math.sin(a) });
+      ctx.fillStyle = '#12081A';
+      ctx.fillRect(Math.round(cap.x - 5), Math.round(cap.y - 4), 10, 8);
+      ctx.fillStyle = resizeFlash > 0 ? '#FFD23F' : '#E8D8BE';
+      ctx.fillRect(Math.round(cap.x - 3), Math.round(cap.y - 2), 6, 4);
+    }
     ctx.restore();
 
     // Arco esterno luminoso pulsante sullo spicchio verso cui si dirige la palla
@@ -1874,12 +1975,22 @@ export class ArenaRenderer {
     const human = state.players.find((p) => p.id === state.humanId && p.isAlive);
     const { radiusX, ellipseRatioY } = GAME_CONFIG.arena;
 
+    const catchMult = state.runVisuals?.catchRadiusMult ?? 1.0;
+
     for (const ball of state.balls) {
-      const evalPos = evaluateBallPosition(ball, state.nowMs, isFog);
       const landing = getEffectiveLanding(ball);
+      const zone = classifyArenaPoint(landing, state.sectors);
+      const inHumanSector = Boolean(
+        !state.isDemo && human && zone.zone === 'PLAYER' && zone.playerId === human.id
+      );
+      const evalPos = evaluateBallPosition(ball, state.nowMs, isFog, {
+        ignoreCurveDelay: state.runVisuals?.ignoreCurveDelay,
+        ignoreFog: state.runVisuals?.ignoreFog,
+        denseFogLastMs: state.runVisuals?.denseFogLastMs,
+      });
       const lp = arenaToLogical(landing);
 
-      if (ball.bounceWaypoint && !isFog) {
+      if (ball.bounceWaypoint && (!isFog || state.runVisuals?.ignoreFog)) {
         const fromP = arenaToLogical(ball.from);
         const wpP = arenaToLogical(ball.bounceWaypoint);
         ctx.save();
@@ -1897,8 +2008,8 @@ export class ArenaRenderer {
       if (!evalPos.indicatorVisible) continue;
 
       const ratioY = ellipseRatioY;
-      // Raggio di presa reale (0,09 raggi arena = ~38.7px logici)
-      const catchRx = GAME_CONFIG.movement.catchRadius * radiusX;
+      // Raggio di presa reale (0,09 raggi arena * eventuale modificatore Run)
+      const catchRx = GAME_CONFIG.movement.catchRadius * catchMult * radiusX;
       const targetR = 24;
       const inPerfectWindow =
         evalPos.remainingMs <= GAME_CONFIG.timing.perfectMs * (ball.isFireball ? 0.7 : 1);
@@ -1912,12 +2023,8 @@ export class ArenaRenderer {
       const shrinkR = targetR + (1 - evalPos.indicatorProgress) * 52;
       const heightRingR = Math.max(8, targetR * 0.45 + heightNorm * 28);
 
-      // Feedback visivo raggio di presa (0,09) quando la palla arriva nel settore umano
-      const zone = classifyArenaPoint(landing, state.sectors);
-      const inHumanSector = Boolean(
-        !state.isDemo && human && zone.zone === 'PLAYER' && zone.playerId === human.id
-      );
-      const inRange = inHumanSector && human ? isWithinCatchRadius(human.pos, landing) : false;
+      const inRange =
+        inHumanSector && human ? isWithinCatchRadius(human.pos, landing, catchMult) : false;
 
       ctx.save();
 
@@ -1989,8 +2096,9 @@ export class ArenaRenderer {
     const ap = arenaToLogical(state.aimPos);
     const hp = arenaToLogical(human.pos);
 
-    const perfectErr = computeAimErrorRadius('PERFECT', state.keyboardCurve, state.speedRatio);
-    const normalErr = computeAimErrorRadius('NORMAL', state.keyboardCurve, state.speedRatio);
+    const errMult = state.runVisuals?.aimErrorRadiusMult ?? 1.0;
+    const perfectErr = computeAimErrorRadius('PERFECT', state.keyboardCurve, state.speedRatio, errMult);
+    const normalErr = computeAimErrorRadius('NORMAL', state.keyboardCurve, state.speedRatio, errMult);
 
     const perfRx = perfectErr * radiusX;
     const perfRy = perfRx * ellipseRatioY;
@@ -2248,6 +2356,20 @@ export class ArenaRenderer {
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.ellipse(screen.x, screen.y + 4, shadowRx * 1.32, shadowRy * 1.38, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (player.isBoss) {
+        // Aura scarlatta e corona dorata per il Boss Finale "Il Diavolo"
+        const bossPulse = 0.7 + 0.3 * Math.sin(state.timeSec * 6);
+        ctx.strokeStyle = `rgba(255, 59, 92, ${0.7 + 0.25 * bossPulse})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(screen.x, screen.y + 4, shadowRx * 1.55, shadowRy * 1.55, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 210, 63, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(screen.x, screen.y + 4, shadowRx * 1.28, shadowRy * 1.28, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 

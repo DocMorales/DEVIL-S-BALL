@@ -190,7 +190,7 @@ test('landing rules: defense error, foul out-of-bounds, foul own-sector, neutral
   if (oob.type === 'FOUL') assert.equal(oob.victimId, 'p1');
 
   // Zona Neutra 1a volta -> nessuna penalità
-  const n1 = evaluateGroundLanding({ x: 0.05, y: 0.05 }, 'p1', sectors, 0);
+  const n1 = evaluateGroundLanding({ x: 0.03, y: 0.03 }, 'p1', sectors, 0);
   assert.equal(n1.type, 'NEUTRAL');
   if (n1.type === 'NEUTRAL') assert.equal(n1.consecutiveNeutrals, 1);
 
@@ -472,7 +472,7 @@ test('free aim classifies zones, computes error radius, uses deterministic seed,
   const sectors = computeSectors(['p0', 'p1', 'p2', 'p3']);
 
   assert.equal(classifyAimZone({ x: 0, y: -0.65 }, 'p0', sectors), 'ENEMY_SECTOR');
-  assert.equal(classifyAimZone({ x: 0.05, y: 0.05 }, 'p0', sectors), 'NEUTRAL');
+  assert.equal(classifyAimZone({ x: 0.03, y: 0.03 }, 'p0', sectors), 'NEUTRAL');
   assert.equal(classifyAimZone({ x: 0, y: 0.7 }, 'p0', sectors), 'OWN_SECTOR');
   assert.equal(classifyAimZone({ x: 1.12, y: 0 }, 'p0', sectors), 'OUT_OF_BOUNDS');
 
@@ -872,11 +872,12 @@ test('selectSpriteAngleFromVector maps all 5 sprite sheet angles with flipX symm
 // ============================================================================
 
 test('neutral zone is compact sphere-sized circle and portrait transform fills mobile width without letterboxing', () => {
-  assert.ok(GAME_CONFIG.arena.neutralZoneRadius <= 0.085);
+  assert.ok(GAME_CONFIG.arena.neutralZoneRadius <= 0.055);
   const sectors = computeSectors(['p0', 'p1', 'p2', 'p3']);
 
-  // Punto vicino al centro (r = 0.05) -> NEUTRAL; punto a r = 0.16 (prima era neutra) -> ora è settore giocatore
-  assert.equal(classifyArenaPoint({ x: 0.04, y: 0.03 }, sectors).zone, 'NEUTRAL');
+  // Punto vicino al centro (r = 0.036) -> NEUTRAL; punto a r = 0.075 / 0.16 -> ora è settore giocatore
+  assert.equal(classifyArenaPoint({ x: 0.03, y: 0.02 }, sectors).zone, 'NEUTRAL');
+  assert.equal(classifyArenaPoint({ x: 0.075, y: 0 }, sectors).zone, 'PLAYER');
   assert.equal(classifyArenaPoint({ x: 0, y: 0.16 }, sectors).zone, 'PLAYER');
 
   // Portrait smartphone 390x844: arena ampia (>= 80% larghezza) senza barra vuota esagerata

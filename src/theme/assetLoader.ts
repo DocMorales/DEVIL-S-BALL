@@ -19,6 +19,14 @@ export interface CroppedSpriteFrame {
   height: number;
 }
 
+export interface UiButtonFrameUrls {
+  fire: string;
+  copper: string;
+  emerald: string;
+  gold: string;
+  iron: string;
+}
+
 export interface UiAssetUrls {
   logo: string;
   audioSkull: string;
@@ -27,6 +35,7 @@ export interface UiAssetUrls {
   btnLobby: string;
   btnSettings: string;
   btnCredits: string;
+  btnFrames: UiButtonFrameUrls;
 }
 
 // Geometria esatta misurata su image_157a4ecc.png (1376x768)
@@ -276,7 +285,7 @@ function chromaKeyCellCanvas(
   const trimmed = document.createElement('canvas');
   trimmed.width = tw;
   trimmed.height = th;
-  const tctx = trimmed.getContext('2d')!;
+  const tctx = trimmed.getContext('2d', { willReadFrequently: true })!;
   tctx.imageSmoothingEnabled = false;
   tctx.drawImage(work, tx, ty, tw, th, 0, 0, tw, th);
   return trimmed;
@@ -293,6 +302,195 @@ function makeSilhouetteCanvas(source: HTMLCanvasElement, fillStyle: string): HTM
   ctx.fillStyle = fillStyle;
   ctx.fillRect(0, 0, off.width, off.height);
   return off;
+}
+
+interface ButtonPlatePalette {
+  topEdge: string;
+  top: string;
+  mid: string;
+  low: string;
+  bottomEdge: string;
+  speckLight: string;
+  speckDark: string;
+}
+
+const BUTTON_PLATE_PALETTES: Record<keyof UiButtonFrameUrls, ButtonPlatePalette> = {
+  fire: {
+    topEdge: '#F79A54',
+    top: '#DF5E24',
+    mid: '#C94819',
+    low: '#A83310',
+    bottomEdge: '#731E09',
+    speckLight: 'rgba(255, 206, 130, 0.22)',
+    speckDark: 'rgba(72, 16, 4, 0.26)',
+  },
+  copper: {
+    topEdge: '#F48263',
+    top: '#C9362B',
+    mid: '#A21F23',
+    low: '#7D141B',
+    bottomEdge: '#4D0A10',
+    speckLight: 'rgba(255, 178, 138, 0.2)',
+    speckDark: 'rgba(46, 6, 12, 0.28)',
+  },
+  emerald: {
+    topEdge: '#80F2A8',
+    top: '#30BC69',
+    mid: '#1F944F',
+    low: '#16703B',
+    bottomEdge: '#0D4524',
+    speckLight: 'rgba(185, 255, 210, 0.2)',
+    speckDark: 'rgba(8, 42, 20, 0.26)',
+  },
+  gold: {
+    topEdge: '#FFE68F',
+    top: '#EDB938',
+    mid: '#D89A20',
+    low: '#B57712',
+    bottomEdge: '#7C4B09',
+    speckLight: 'rgba(255, 245, 185, 0.24)',
+    speckDark: 'rgba(92, 52, 6, 0.24)',
+  },
+  iron: {
+    topEdge: '#7C6E76',
+    top: '#544A52',
+    mid: '#413840',
+    low: '#312A31',
+    bottomEdge: '#1E191F',
+    speckLight: 'rgba(210, 195, 205, 0.15)',
+    speckDark: 'rgba(12, 8, 16, 0.3)',
+  },
+};
+
+/**
+ * Ricava uno sprite 9-slice 16-bit autentico a partire dalla cornice in ferro rivettato
+ * e arrugginito di `btnBot` (image_455b105e.png), sostituendo la piastra interna con
+ * la palette richiesta per adattare perfettamente tutti i bottoni (MODALITÀ RUN, CONTINUA, ecc.).
+ */
+function buildRiveted9SliceButton(
+  btnBotCanvas: HTMLCanvasElement,
+  palette: ButtonPlatePalette
+): string {
+  const sw = btnBotCanvas.width;
+  const sh = btnBotCanvas.height;
+  const sctx = btnBotCanvas.getContext('2d', { willReadFrequently: true })!;
+  const srcData = sctx.getImageData(0, 0, sw, sh).data;
+
+  const isOrangePlate = (x: number, y: number): boolean => {
+    const pi = (y * sw + x) * 4;
+    const r = srcData[pi];
+    const g = srcData[pi + 1];
+    const b = srcData[pi + 2];
+    const a = srcData[pi + 3];
+    return a > 200 && r >= 150 && g >= 40 && g <= 135 && b <= 65 && r - b >= 95;
+  };
+
+  // Rileva spessore esatto della cornice in ferro rivettato su btnBot
+  const midY = Math.floor(sh / 2);
+  const midX = Math.floor(sw / 2);
+  let insetLeft = 14;
+  for (let x = 2; x < Math.min(34, sw); x++) {
+    if (isOrangePlate(x, midY)) {
+      insetLeft = x;
+      break;
+    }
+  }
+  let insetRight = 14;
+  for (let dx = 2; dx < Math.min(34, sw); dx++) {
+    if (isOrangePlate(sw - 1 - dx, midY)) {
+      insetRight = dx;
+      break;
+    }
+  }
+  let insetTop = 12;
+  for (let y = 2; y < Math.min(28, sh); y++) {
+    if (isOrangePlate(midX, y)) {
+      insetTop = y;
+      break;
+    }
+  }
+  let insetBottom = 12;
+  for (let dy = 2; dy < Math.min(28, sh); dy++) {
+    if (isOrangePlate(midX, sh - 1 - dy)) {
+      insetBottom = dy;
+      break;
+    }
+  }
+
+  const capL = Math.max(14, Math.min(24, insetLeft + 4));
+  const capR = Math.max(14, Math.min(24, insetRight + 4));
+  const midSpan = 72;
+  const outW = capL + midSpan + capR;
+  const outH = sh;
+
+  const out = document.createElement('canvas');
+  out.width = outW;
+  out.height = outH;
+  const ctx = out.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  // 1. Copia sinistra, fascia centrale (cornice superiore/inferiore autentica con ruggine) e destra da btnBot
+  ctx.drawImage(btnBotCanvas, 0, 0, capL, sh, 0, 0, capL, outH);
+  const sampleMidX = Math.max(capL, Math.min(sw - capR - midSpan, Math.floor(sw * 0.28)));
+  ctx.drawImage(btnBotCanvas, sampleMidX, 0, midSpan, sh, capL, 0, midSpan, outH);
+  ctx.drawImage(btnBotCanvas, sw - capR, 0, capR, sh, capL + midSpan, 0, capR, outH);
+
+  // 2. Dipinge la nuova piastra interna 16-bit smussata con pixel-bevel dentro il solco scuro della cornice
+  const px = insetLeft;
+  const py = insetTop;
+  const pw = outW - insetLeft - insetRight;
+  const ph = outH - insetTop - insetBottom;
+  const cut = 3; // angoli smussati a gradini pixel-art come GIOCA CONTRO I BOT
+
+  const traceSteppedPlate = (x: number, y: number, w: number, h: number, c: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + c, y);
+    ctx.lineTo(x + w - c, y);
+    ctx.lineTo(x + w - c, y + 1);
+    ctx.lineTo(x + w - 1, y + 1);
+    ctx.lineTo(x + w - 1, y + c);
+    ctx.lineTo(x + w, y + c);
+    ctx.lineTo(x + w, y + h - c);
+    ctx.lineTo(x + w - 1, y + h - c);
+    ctx.lineTo(x + w - 1, y + h - 1);
+    ctx.lineTo(x + w - c, y + h - 1);
+    ctx.lineTo(x + w - c, y + h);
+    ctx.lineTo(x + c, y + h);
+    ctx.lineTo(x + c, y + h - 1);
+    ctx.lineTo(x + 1, y + h - 1);
+    ctx.lineTo(x + 1, y + h - c);
+    ctx.lineTo(x, y + h - c);
+    ctx.lineTo(x, y + c);
+    ctx.lineTo(x + 1, y + c);
+    ctx.lineTo(x + 1, y + 1);
+    ctx.lineTo(x + c, y + 1);
+    ctx.closePath();
+  };
+
+  // Solco scuro nitido 1px attorno alla piastra
+  ctx.fillStyle = '#140A10';
+  ctx.fillRect(px - 1, py - 1, pw + 2, ph + 2);
+
+  ctx.save();
+  traceSteppedPlate(px, py, pw, ph, cut);
+  ctx.clip();
+
+  // Gradiente verticale pulito (senza bande orizzontali nella zona centrale estendibile del 9-slice)
+  const plateGrad = ctx.createLinearGradient(0, py, 0, py + ph);
+  plateGrad.addColorStop(0, palette.top);
+  plateGrad.addColorStop(0.45, palette.mid);
+  plateGrad.addColorStop(1, palette.low);
+  ctx.fillStyle = plateGrad;
+  ctx.fillRect(px, py, pw, ph);
+
+  // Luce smussata superiore e ombra inferiore (restano dentro i margini 16px del 9-slice, mai stirate!)
+  ctx.fillStyle = palette.topEdge;
+  ctx.fillRect(px + cut, py, pw - cut * 2, 3);
+  ctx.fillStyle = palette.bottomEdge;
+  ctx.fillRect(px + cut, py + ph - 4, pw - cut * 2, 4);
+  ctx.restore();
+
+  return out.toDataURL('image/png');
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -392,19 +590,37 @@ export class GameAssetManager {
   }
 
   private sliceUiSheet(img: HTMLImageElement): void {
-    const extractUrl = (rect: { x: number; y: number; w: number; h: number }): string => {
-      const clean = chromaKeyCellCanvas(img, rect.x, rect.y, rect.w, rect.h, true);
-      return clean.toDataURL('image/png');
+    const extractCanvas = (rect: { x: number; y: number; w: number; h: number }): HTMLCanvasElement =>
+      chromaKeyCellCanvas(img, rect.x, rect.y, rect.w, rect.h, true);
+
+    const btnBotCanvas = extractCanvas(UI_CROPS.btnBot);
+    const btnFrames: UiButtonFrameUrls = {
+      fire: buildRiveted9SliceButton(btnBotCanvas, BUTTON_PLATE_PALETTES.fire),
+      copper: buildRiveted9SliceButton(btnBotCanvas, BUTTON_PLATE_PALETTES.copper),
+      emerald: buildRiveted9SliceButton(btnBotCanvas, BUTTON_PLATE_PALETTES.emerald),
+      gold: buildRiveted9SliceButton(btnBotCanvas, BUTTON_PLATE_PALETTES.gold),
+      iron: buildRiveted9SliceButton(btnBotCanvas, BUTTON_PLATE_PALETTES.iron),
     };
 
+    if (typeof document !== 'undefined') {
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty('--arcade-btn-fire', `url("${btnFrames.fire}")`);
+      rootStyle.setProperty('--arcade-btn-copper', `url("${btnFrames.copper}")`);
+      rootStyle.setProperty('--arcade-btn-emerald', `url("${btnFrames.emerald}")`);
+      rootStyle.setProperty('--arcade-btn-gold', `url("${btnFrames.gold}")`);
+      rootStyle.setProperty('--arcade-btn-iron', `url("${btnFrames.iron}")`);
+      document.documentElement.classList.add('arcade-sprites-ready');
+    }
+
     this.uiUrls = {
-      logo: extractUrl(UI_CROPS.logo),
-      audioSkull: extractUrl(UI_CROPS.audioSkull),
-      btnBot: extractUrl(UI_CROPS.btnBot),
-      btnOnline: extractUrl(UI_CROPS.btnOnline),
-      btnLobby: extractUrl(UI_CROPS.btnLobby),
-      btnSettings: extractUrl(UI_CROPS.btnSettings),
-      btnCredits: extractUrl(UI_CROPS.btnCredits),
+      logo: extractCanvas(UI_CROPS.logo).toDataURL('image/png'),
+      audioSkull: extractCanvas(UI_CROPS.audioSkull).toDataURL('image/png'),
+      btnBot: btnBotCanvas.toDataURL('image/png'),
+      btnOnline: extractCanvas(UI_CROPS.btnOnline).toDataURL('image/png'),
+      btnLobby: extractCanvas(UI_CROPS.btnLobby).toDataURL('image/png'),
+      btnSettings: extractCanvas(UI_CROPS.btnSettings).toDataURL('image/png'),
+      btnCredits: extractCanvas(UI_CROPS.btnCredits).toDataURL('image/png'),
+      btnFrames,
     };
   }
 

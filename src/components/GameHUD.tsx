@@ -185,8 +185,54 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         </div>
 
+        {/* Barra compatta Modalità Run in alto al centro */}
+        {hud.runHudInfo && (
+          <div
+            className="forge-panel-ember px-3 py-1.5 sm:px-4 sm:py-2 max-w-[92vw] sm:max-w-md text-center space-y-1"
+            data-testid="run-hud-strip"
+          >
+            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-xs font-arcade font-bold tabular-nums">
+              <span className="font-pixel text-xs text-[#FFD23F]">
+                GIRONE {hud.runHudInfo.girone}/{hud.runHudInfo.totalGironi}
+              </span>
+              <span className="text-[#C9A8FF]">👻 {hud.runHudInfo.anime}</span>
+              {hud.runHudInfo.ruleTag && (
+                <span className="px-1.5 py-0.5 bg-[#3D1D48] text-[#E6B8FF] border border-[#9B5DE5] text-xs">
+                  {hud.runHudInfo.ruleTag}
+                </span>
+              )}
+              {hud.runHudInfo.truceHitsLeft > 0 && (
+                <span className="text-[#49E88C]">Tregua ({hud.runHudInfo.truceHitsLeft})</span>
+              )}
+            </div>
+
+            {hud.runHudInfo.bossName && (
+              <div className="flex items-center justify-center gap-2 text-xs font-arcade font-bold text-[#FF7A8F] tabular-nums">
+                <span className="font-pixel text-xs text-[#FF4F6B]">{hud.runHudInfo.bossName}</span>
+                <span>
+                  ♥ {hud.runHudInfo.bossLives}/{hud.runHudInfo.bossMaxLives}
+                </span>
+              </div>
+            )}
+
+            {hud.runHudInfo.relicIcons.length > 0 && (
+              <div className="hidden sm:flex items-center justify-center gap-1.5 text-xs font-arcade text-[#F5EEDC]">
+                {hud.runHudInfo.relicIcons.map((r) => (
+                  <span
+                    key={r.id}
+                    title={r.name}
+                    className="px-1.5 py-0.5 bg-[#241826] border border-[#F0B94B]/50"
+                  >
+                    {r.icon}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Tutorial 30s compatto in alto al centro (non ostruisce il campo!) */}
-        {hud.tutorialStep > 0 && tutorialMessages[hud.tutorialStep] && (
+        {!hud.runHudInfo && hud.tutorialStep > 0 && tutorialMessages[hud.tutorialStep] && (
           <div className="pointer-events-auto hidden md:flex items-center gap-3 forge-panel-ember px-3.5 py-2 max-w-md">
             <div className="text-xs font-arcade font-semibold text-[#F5EEDC] leading-snug">
               <span className="text-[#FFD23F] font-pixel text-[9px] mr-2 tabular-nums">

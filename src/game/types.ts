@@ -86,6 +86,8 @@ export interface PlayerState {
   // Statistiche di partita
   perfectHits: number;
   totalHits: number;
+  // Opzionale per Modalità Run (Boss finale "Il Diavolo")
+  isBoss?: boolean;
 }
 
 export interface BallFlight {
@@ -223,6 +225,19 @@ export interface HudSnapshot {
   tutorialTimeLeftSec: number;
   lastCallout: string | null;
   matchSummary: MatchSummary | null;
+  runHudInfo?: {
+    girone: number;
+    totalGironi: number;
+    gironeTitle: string;
+    ruleTag: string | null;
+    anime: number;
+    relicIcons: Array<{ id: string; icon: string; name: string }>;
+    bossName: string | null;
+    bossLives: number;
+    bossMaxLives: number;
+    truceHitsLeft: number;
+    perfectStreak: number;
+  } | null;
 }
 
 export interface MatchSummary {

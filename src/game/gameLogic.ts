@@ -42,20 +42,50 @@ export function cartesianToPolar(pos: Vec2): { angle: number; radius: number } {
  * Calcola i settori uguali per tutti i giocatori vivi (GDD §3.1).
  * Il primo giocatore vivo (tipicamente l'umano) viene ancorato in basso (PI/2) per leggibilità ottimale.
  */
-export function computeSectors(alivePlayerIds: string[]): Sector[] {
+export function computeSectors(
+  alivePlayerIds: string[],
+  weights?: Record<string, number>
+): Sector[] {
   const count = alivePlayerIds.length;
   if (count === 0) return [];
-  const sweep = TWO_PI / count;
-  const halfSweep = sweep / 2;
   const anchorAngle = Math.PI / 2; // Fondo dell'arena (in primo piano nella visuale 2.5D)
 
+  if (!weights) {
+    const sweep = TWO_PI / count;
+    const halfSweep = sweep / 2;
+    return alivePlayerIds.map((playerId, index) => {
+      const centerAngle = normalizeAngle(anchorAngle + index * sweep);
+      return {
+        playerId,
+        centerAngle,
+        startAngle: normalizeAngle(centerAngle - halfSweep),
+        endAngle: normalizeAngle(centerAngle + halfSweep),
+        halfSweep,
+      };
+    });
+  }
+
+  const rawWeights = alivePlayerIds.map((id) => {
+    const w = weights[id];
+    return typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 1.0;
+  });
+  const totalWeight = rawWeights.reduce((acc, w) => acc + w, 0);
+  const sweeps = rawWeights.map((w) => (TWO_PI * w) / totalWeight);
+
+  // Ancora il centro del primo giocatore vivo a PI/2 e dispone gli altri contigui
+  let cursor = anchorAngle - sweeps[0] / 2;
   return alivePlayerIds.map((playerId, index) => {
-    const centerAngle = normalizeAngle(anchorAngle + index * sweep);
+    const sweep = sweeps[index];
+    const halfSweep = sweep / 2;
+    const startAngle = normalizeAngle(cursor);
+    const centerAngle = normalizeAngle(cursor + halfSweep);
+    const endAngle = normalizeAngle(cursor + sweep);
+    cursor += sweep;
     return {
       playerId,
       centerAngle,
-      startAngle: normalizeAngle(centerAngle - halfSweep),
-      endAngle: normalizeAngle(centerAngle + halfSweep),
+      startAngle,
+      endAngle,
       halfSweep,
     };
   });
@@ -108,19 +138,31 @@ export function findSectorOwnerByAngle(angle: number, sectors: Sector[]): string
  */
 export function judgeTiming(
   deltaMs: number,
-  options: { isOnline?: boolean; isFireball?: boolean } = {}
+  options: {
+    isOnline?: boolean;
+    isFireball?: boolean;
+    windowMultiplier?: number;
+    perfectMultiplier?: number;
+    earlyGraceMs?: number;
+  } = {}
 ): TimingQuality {
   const onlineBonus = options.isOnline ? GAME_CONFIG.timing.onlineBonusMs : 0;
-  const mult = options.isFireball ? GAME_CONFIG.chaos.fireballWindowMultiplier : 1.0;
+  const fireballMult = options.isFireball ? GAME_CONFIG.chaos.fireballWindowMultiplier : 1.0;
+  const windowMult = options.windowMultiplier ?? 1.0;
+  const perfectMult = options.perfectMultiplier ?? 1.0;
+  const earlyGraceMs = options.earlyGraceMs ?? 0;
 
-  const perfectWindow = (GAME_CONFIG.timing.perfectMs + onlineBonus) * mult;
-  const goodWindow = (GAME_CONFIG.timing.goodMs + onlineBonus) * mult;
-  const normalWindow = (GAME_CONFIG.timing.normalMs + onlineBonus) * mult;
+  const perfectWindow = (GAME_CONFIG.timing.perfectMs + onlineBonus) * fireballMult * windowMult * perfectMult;
+  const goodWindow = (GAME_CONFIG.timing.goodMs + onlineBonus) * fireballMult * windowMult;
+  const normalWindow = (GAME_CONFIG.timing.normalMs + onlineBonus) * fireballMult * windowMult;
 
   const absDelta = Math.abs(deltaMs);
   if (absDelta <= perfectWindow) return 'PERFECT';
   if (absDelta <= goodWindow) return 'GOOD';
   if (absDelta <= normalWindow) return 'NORMAL';
+  if (deltaMs < 0 && earlyGraceMs > 0 && absDelta <= normalWindow + earlyGraceMs) {
+    return 'NORMAL';
+  }
   return deltaMs < 0 ? 'EARLY' : 'LATE';
 }
 
@@ -137,14 +179,19 @@ export function computeNextFlightDurationSec(
     quality: TimingQuality;
     isSuddenDeathDuel: boolean;
     isFireball: boolean;
+    accelerationMultiplier?: number;
+    minFlightSecOverride?: number;
   }
 ): { nextBaseDurationSec: number; actualFlightDurationSec: number } {
-  const accelStep = options.isSuddenDeathDuel
+  const accelMult = options.accelerationMultiplier ?? 1.0;
+  const baseStep = options.isSuddenDeathDuel
     ? GAME_CONFIG.ball.accelerationStep * 2
     : GAME_CONFIG.ball.accelerationStep;
+  const accelStep = Math.min(0.35, baseStep * accelMult);
+  const minFloor = options.minFlightSecOverride ?? GAME_CONFIG.ball.minFlightSec;
 
   const nextBase = Math.max(
-    GAME_CONFIG.ball.minFlightSec,
+    minFloor,
     currentBaseDurationSec * (1 - accelStep)
   );
 
@@ -307,7 +354,10 @@ export function evaluateGroundLanding(
 /**
  * Applica la perdita di vita tenendo conto dello Scudo (GDD §5).
  */
-export function applyLifeLossToPlayer(player: PlayerState): {
+export function applyLifeLossToPlayer(
+  player: PlayerState,
+  lossAmount: number = 1
+): {
   shieldAbsorbed: boolean;
   eliminated: boolean;
   remainingLives: number;
@@ -319,7 +369,8 @@ export function applyLifeLossToPlayer(player: PlayerState): {
     player.hasShield = false;
     return { shieldAbsorbed: true, eliminated: false, remainingLives: player.lives };
   }
-  player.lives = Math.max(0, player.lives - 1);
+  const delta = Math.max(1, Math.round(lossAmount));
+  player.lives = Math.max(0, player.lives - delta);
   const eliminated = player.lives === 0;
   if (eliminated) {
     player.isAlive = false;
@@ -496,8 +547,10 @@ export function stepPlayerMovement(params: {
   dt: number;
   assistLevel?: AssistLevel;
   assistTarget?: Vec2 | null;
+  speedMultiplier?: number;
 }): { pos: Vec2; vel: Vec2; movedDist: number } {
-  const maxSpeed = computeSectorMovementSpeed(params.sector.halfSweep);
+  const maxSpeed =
+    computeSectorMovementSpeed(params.sector.halfSweep) * (params.speedMultiplier ?? 1.0);
   const manual = normalizeMoveInput(params.manualInput);
 
   let desiredVx = manual.x * maxSpeed;
@@ -617,7 +670,8 @@ export function classifyAimZone(
 export function computeAimErrorRadius(
   quality: TimingQuality,
   curve: CurveType,
-  speedRatio: number
+  speedRatio: number,
+  errorMultiplier: number = 1.0
 ): number {
   let base: number = GAME_CONFIG.aim.errorRadius.good;
   if (quality === 'PERFECT') base = GAME_CONFIG.aim.errorRadius.perfect;
@@ -627,7 +681,7 @@ export function computeAimErrorRadius(
   const clampedSpeed = Math.max(0, Math.min(1, speedRatio));
   const speedAdd = clampedSpeed * GAME_CONFIG.aim.maxSpeedErrorBonus;
 
-  return base + curveAdd + speedAdd;
+  return (base + curveAdd + speedAdd) * errorMultiplier;
 }
 
 /**
@@ -653,9 +707,10 @@ export function computeFreeAimLanding(
   quality: TimingQuality,
   curve: CurveType,
   speedRatio: number,
-  seed: number
+  seed: number,
+  errorMultiplier: number = 1.0
 ): Vec2 {
-  const errR = computeAimErrorRadius(quality, curve, speedRatio);
+  const errR = computeAimErrorRadius(quality, curve, speedRatio, errorMultiplier);
   const rng = createSeededRng(seed);
   const angle = rng() * TWO_PI;
   const dist = Math.sqrt(rng()) * errR;

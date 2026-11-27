@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Trophy, RotateCcw, Home, Play, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Trophy, RotateCcw, Home, Play, X, Download, Upload, Trash2 } from 'lucide-react';
 import { CHARACTER_PRESETS } from '../config/gameConfig';
 import type { MatchSummary, UserSettings } from '../game/types';
 import { getGameAssets } from '../theme/assetLoader';
 import { getSpriteBank } from '../theme/pixelSprites';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface PauseModalProps {
   isOnline?: boolean;
+  isRunMode?: boolean;
   onResume: () => void;
   onRestart: () => void;
   onOpenSettings: () => void;
@@ -15,6 +17,7 @@ interface PauseModalProps {
 
 export const PauseModal: React.FC<PauseModalProps> = ({
   isOnline = false,
+  isRunMode = false,
   onResume,
   onRestart,
   onOpenSettings,
@@ -34,6 +37,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <p className="text-sm text-[#D6C7B5] mt-2">
           {isOnline
             ? 'La partita online continua in tempo reale. Torna subito in arena!'
+            : isRunMode
+            ? 'La Run è in pausa. Se esci, il girone resta salvato sulla mappa.'
             : 'La partita è sospesa. Riprendi quando sei pronto.'}
         </p>
       </div>
@@ -46,7 +51,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         >
           <Play className="w-4 h-4 shrink-0" /> RIPRENDI
         </button>
-        {!isOnline && (
+        {!isOnline && !isRunMode && (
           <button
             type="button"
             onClick={onRestart}
@@ -67,7 +72,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           onClick={onExitToTitle}
           className="forge-btn forge-btn-iron text-[#E3D4C0]/85 font-pixel text-xs py-3 px-5 flex items-center justify-center gap-2 whitespace-nowrap"
         >
-          <Home className="w-4 h-4 shrink-0" /> {isOnline ? 'ESCI DALLA STANZA' : 'TORNA AL MENU'}
+          <Home className="w-4 h-4 shrink-0" />{' '}
+          {isOnline ? 'ESCI DALLA STANZA' : isRunMode ? 'SALVA E TORNA AL MENU' : 'TORNA AL MENU'}
         </button>
       </div>
     </div>
@@ -248,13 +254,46 @@ interface SettingsModalProps {
   settings: UserSettings;
   onChange: (next: UserSettings) => void;
   onClose: () => void;
+  careerAnime?: number;
+  onExportRunProgress?: () => void;
+  onImportRunProgress?: (rawJson: string) => { ok: boolean; error?: string };
+  onResetRunProgress?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onChange,
   onClose,
-}) => (
+  careerAnime = 0,
+  onExportRunProgress,
+  onImportRunProgress,
+  onResetRunProgress,
+}) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [statusNote, setStatusNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportRunProgress) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      const res = onImportRunProgress(content);
+      if (res.ok) {
+        setStatusNote({ ok: true, text: 'Progressi della Modalità Run importati con successo!' });
+      } else {
+        setStatusNote({ ok: false, text: res.error ?? 'Importazione fallita.' });
+      }
+    };
+    reader.onerror = () => {
+      setStatusNote({ ok: false, text: 'Errore nella lettura del file selezionato.' });
+    };
+    reader.readAsText(file);
+  };
+
+  return (
   <div
     className="fixed inset-0 z-40 flex items-center justify-center bg-[#08040C]/88 backdrop-blur-[2px] p-4 overflow-y-auto"
     role="dialog"
@@ -406,6 +445,110 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             className="w-5 h-5 accent-[#49E88C] cursor-pointer shrink-0"
           />
         </label>
+        {/* Gestione Progressi Modalità Run (solo locali) & Installa App */}
+        {(onExportRunProgress || onImportRunProgress || onResetRunProgress) && (
+          <div className="forge-well px-3.5 py-3 space-y-3" data-testid="run-progress-settings">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-pixel text-xs text-[#F0B94B]">PROGRESSI MODALITÀ RUN</div>
+              <span className="text-xs font-arcade font-bold text-[#C9A8FF] tabular-nums">
+                👻 {careerAnime} anime
+              </span>
+            </div>
+            <p className="text-xs font-arcade text-[#D6C7B5] leading-snug">
+              I progressi restano solo su questo dispositivo. Puoi esportarli in un file JSON o azzerarli.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {onExportRunProgress && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExportRunProgress();
+                    setStatusNote({ ok: true, text: 'Backup JSON scaricato sul dispositivo.' });
+                  }}
+                  data-testid="export-run-btn"
+                  className="forge-btn forge-btn-iron font-pixel text-xs py-2.5 px-3 flex items-center justify-center gap-2"
+                >
+                  <Download className="w-4 h-4 text-[#FFD23F] shrink-0" /> ESPORTA
+                </button>
+              )}
+
+              {onImportRunProgress && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    data-testid="import-run-btn"
+                    className="forge-btn forge-btn-iron font-pixel text-xs py-2.5 px-3 flex items-center justify-center gap-2"
+                  >
+                    <Upload className="w-4 h-4 text-[#49E88C] shrink-0" /> IMPORTA
+                  </button>
+                </>
+              )}
+            </div>
+
+            {onResetRunProgress && !confirmReset && (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                data-testid="reset-run-btn"
+                className="forge-btn forge-btn-iron text-[#FF8599] font-pixel text-xs py-2.5 px-3 w-full flex items-center justify-center gap-2"
+              >
+                <Trash2 className="w-4 h-4 shrink-0" /> AZZERA I PROGRESSI
+              </button>
+            )}
+
+            {onResetRunProgress && confirmReset && (
+              <div className="forge-panel-ember p-3 space-y-2.5">
+                <p className="text-xs font-arcade font-bold text-[#FFD23F] leading-snug">
+                  Sei sicuro? Cancellerai run attiva, sblocchi, collezione e record giornalieri.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="forge-btn forge-btn-iron font-pixel text-xs py-2"
+                  >
+                    ANNULLA
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="confirm-reset-run-btn"
+                    onClick={() => {
+                      onResetRunProgress();
+                      setConfirmReset(false);
+                      setStatusNote({ ok: true, text: 'Tutti i progressi della Modalità Run sono stati azzerati.' });
+                    }}
+                    className="forge-btn forge-btn-fire font-pixel text-xs py-2"
+                  >
+                    CONFERMA
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {statusNote && (
+              <p
+                className={`text-xs font-arcade font-semibold ${
+                  statusNote.ok ? 'text-[#49E88C]' : 'text-[#FF7A8F]'
+                }`}
+              >
+                {statusNote.text}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="flex justify-center">
+          <PWAInstallButton />
+        </div>
       </div>
 
       <div className="pt-2 border-t-2 forge-divider flex justify-end">
@@ -419,7 +562,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       </div>
     </div>
   </div>
-);
+  );
+};
 
 interface CreditsModalProps {
   onClose: () => void;

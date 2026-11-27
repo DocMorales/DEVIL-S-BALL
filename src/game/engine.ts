@@ -1,4 +1,5 @@
-import { CHARACTER_PRESETS, GAME_CONFIG } from '../config/gameConfig';
+import { CHARACTER_PRESETS, GAME_CONFIG, type BotDifficulty } from '../config/gameConfig';
+import { RUN_CONFIG, type GironeConfig, type MiniBossRuleId } from '../config/runConfig';
 import {
   applyBounceObstacleIfIntersects,
   evaluateBallPosition,
@@ -70,6 +71,41 @@ import type {
 } from './types';
 import { ArenaRenderer } from '../theme/renderer';
 import { SoundEngine } from '../theme/soundEngine';
+import type { ComputedRunModifiers } from './modifierPipeline';
+import { FINAL_BOSS_DATA, MINI_BOSS_RULE_BY_ID, RUN_CHARACTER_BY_ID, UPGRADE_BY_ID } from './relicsData';
+import type { GironeMatchReport } from './runLogic';
+
+export interface RunGironeLaunchConfig {
+  gironeConfig: GironeConfig;
+  characterId: string;
+  humanName: string;
+  lives: number;
+  maxLives: number;
+  anime: number;
+  relicIds: string[];
+  miniBossRuleId: MiniBossRuleId | null;
+  modifiers: ComputedRunModifiers;
+  seed: string;
+}
+
+interface ActiveRunMatchContext {
+  config: RunGironeLaunchConfig;
+  onFinished: (report: GironeMatchReport) => void;
+  botDifficultyById: Map<string, BotDifficulty>;
+  bossPlayerId: string | null;
+  bossDisturbanceTimerSec: number;
+  homeFlamesTimerSec: number;
+  humanPerfectStreak: number;
+  maxPerfectStreak: number;
+  livesLostInGirone: number;
+  truceSlowHitsLeft: number;
+  spareHeartRemaining: number;
+  spareHeartTriggered: boolean;
+  freeFoulRemaining: number;
+  doublePlayRemaining: number;
+  echoTargetPlayerId: string | null;
+  finishedDispatched: boolean;
+}
 
 export interface OnlineEngineCallbacks {
   onSendPos: (x: number, y: number) => void;
@@ -163,6 +199,7 @@ export class DevilsBallEngine {
   private matchSummary: MatchSummary | null = null;
   private endBeatTimer = 0;
   private pendingGameOver = false;
+  private runContext: ActiveRunMatchContext | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -258,6 +295,10 @@ export class DevilsBallEngine {
     return this.onlineMode;
   }
 
+  public isRunMatch(): boolean {
+    return this.runContext !== null;
+  }
+
   public cycleTabTarget(): void {
     const human = this.getLocalPlayer();
     if (!human || !human.isAlive) return;
@@ -296,6 +337,7 @@ export class DevilsBallEngine {
     this.screen = 'title';
     this.isDemo = true;
     this.onlineMode = false;
+    this.runContext = null;
     this.localPlayerId = null;
     this.onlineCallbacks = null;
     this.remoteTargetPos.clear();
@@ -320,6 +362,7 @@ export class DevilsBallEngine {
     this.screen = 'playing';
     this.isDemo = false;
     this.onlineMode = false;
+    this.runContext = null;
     this.localPlayerId = 'p0';
     this.onlineCallbacks = null;
     this.remoteTargetPos.clear();
@@ -354,12 +397,234 @@ export class DevilsBallEngine {
     this.emitHud(true);
   }
 
+  /**
+   * Avvia un girone della Modalità Run (single-player offline roguelike)
+   * usando la stessa fisica e le stesse regole del gioco base + i modificatori della Run.
+   */
+  public startRunGirone(
+    config: RunGironeLaunchConfig,
+    onFinished: (report: GironeMatchReport) => void
+  ): void {
+    this.screen = 'playing';
+    this.isDemo = false;
+    this.onlineMode = false;
+    this.localPlayerId = 'p0';
+    this.onlineCallbacks = null;
+    this.remoteTargetPos.clear();
+    this.onlineCountdownActive = false;
+    this.matchSummary = null;
+    this.pendingGameOver = false;
+    this.endBeatTimer = 0;
+    this.matchStartMs = this.simTimeMs;
+
+    // La Modalità Run usa i diavoletti attivi e Caos off (i potenziamenti sono le reliquie della Run)
+    this.lobby = {
+      ...this.lobby,
+      devilsEnabled: true,
+      chaosMode: false,
+      showTutorial: false,
+    };
+
+    const botDifficultyById = new Map<string, BotDifficulty>();
+    const charDef = RUN_CHARACTER_BY_ID[config.characterId];
+    const humanPresetId = charDef ? charDef.presetId : 5;
+    const humanName = sanitizeNickname(config.humanName || charDef?.name || 'NINA', charDef?.name ?? 'NINA');
+
+    const players: PlayerState[] = [];
+    // Giocatore umano (p0)
+    players.push({
+      id: 'p0',
+      name: humanName,
+      presetId: humanPresetId,
+      isHuman: true,
+      isAlive: true,
+      lives: config.lives,
+      maxLives: config.maxLives,
+      hasShield: config.modifiers.startGironeShield,
+      pos: { x: 0, y: 0 },
+      vel: { x: 0, y: 0 },
+      angle: 0,
+      radius: GAME_CONFIG.arena.playerOrbitRadius,
+      targetAngle: 0,
+      targetRadius: GAME_CONFIG.arena.playerOrbitRadius,
+      animState: 'idle',
+      animTimer: 0,
+      hitFlashTimer: 0,
+      squashX: 1,
+      squashY: 1,
+      walkPhase: 0,
+      devilCooldownSec: 0,
+      devilNextBotActionSec: 5,
+      queuedDevilPower: null,
+      eliminationOrder: null,
+      emoteText: null,
+      emoteTimer: 0,
+      perfectHits: 0,
+      totalHits: 0,
+    });
+
+    const usedPresets = new Set<number>([humanPresetId]);
+    let nextIdx = 1;
+    let bossPlayerId: string | null = null;
+
+    // Eventuale Boss Finale "Il Diavolo" (Girone 5)
+    if (config.gironeConfig.isFinalBoss) {
+      const bossId = `p${nextIdx++}`;
+      bossPlayerId = bossId;
+      botDifficultyById.set(bossId, 'hard');
+      const bossPreset = FINAL_BOSS_DATA.presetId;
+      usedPresets.add(bossPreset);
+      players.push({
+        id: bossId,
+        name: config.gironeConfig.bossName ?? FINAL_BOSS_DATA.name,
+        presetId: bossPreset,
+        isHuman: false,
+        isAlive: true,
+        isBoss: true,
+        lives: config.gironeConfig.bossLives ?? RUN_CONFIG.bossRules.devilLives,
+        maxLives: config.gironeConfig.bossLives ?? RUN_CONFIG.bossRules.devilLives,
+        hasShield: false,
+        pos: { x: 0, y: 0 },
+        vel: { x: 0, y: 0 },
+        angle: 0,
+        radius: GAME_CONFIG.arena.playerOrbitRadius,
+        targetAngle: 0,
+        targetRadius: GAME_CONFIG.arena.playerOrbitRadius,
+        animState: 'idle',
+        animTimer: 0,
+        hitFlashTimer: 0,
+        squashX: 1,
+        squashY: 1,
+        walkPhase: 0,
+        devilCooldownSec: 0,
+        devilNextBotActionSec: 6,
+        queuedDevilPower: null,
+        eliminationOrder: null,
+        emoteText: null,
+        emoteTimer: 0,
+        perfectHits: 0,
+        totalHits: 0,
+      });
+    }
+
+    // Bot del girone con difficoltà miste da configurazione
+    const presetPool = CHARACTER_PRESETS.map((p) => p.id).filter((id) => !usedPresets.has(id));
+    for (let b = 0; b < config.gironeConfig.botDifficulties.length; b++) {
+      const diff = config.gironeConfig.botDifficulties[b];
+      const presetId = presetPool[b % Math.max(1, presetPool.length)] ?? ((b + 1) % CHARACTER_PRESETS.length);
+      const preset = CHARACTER_PRESETS[presetId];
+      const botId = `p${nextIdx++}`;
+      botDifficultyById.set(botId, diff);
+      players.push({
+        id: botId,
+        name: preset.name,
+        presetId,
+        isHuman: false,
+        isAlive: true,
+        lives: RUN_CONFIG.startingLives,
+        maxLives: RUN_CONFIG.startingLives,
+        hasShield: false,
+        pos: { x: 0, y: 0 },
+        vel: { x: 0, y: 0 },
+        angle: 0,
+        radius: GAME_CONFIG.arena.playerOrbitRadius,
+        targetAngle: 0,
+        targetRadius: GAME_CONFIG.arena.playerOrbitRadius,
+        animState: 'idle',
+        animTimer: 0,
+        hitFlashTimer: 0,
+        squashX: 1,
+        squashY: 1,
+        walkPhase: 0,
+        devilCooldownSec: 0,
+        devilNextBotActionSec: 4 + Math.random() * 4,
+        queuedDevilPower: null,
+        eliminationOrder: null,
+        emoteText: null,
+        emoteTimer: 0,
+        perfectHits: 0,
+        totalHits: 0,
+      });
+    }
+
+    this.runContext = {
+      config,
+      onFinished,
+      botDifficultyById,
+      bossPlayerId,
+      bossDisturbanceTimerSec: config.gironeConfig.bossDisturbanceIntervalSec ?? RUN_CONFIG.bossRules.devilDisturbanceIntervalSec,
+      homeFlamesTimerSec: RUN_CONFIG.bossRules.homeFlamesIntervalSec,
+      humanPerfectStreak: 0,
+      maxPerfectStreak: 0,
+      livesLostInGirone: 0,
+      truceSlowHitsLeft: 0,
+      spareHeartRemaining: config.modifiers.spareHeartPerGirone,
+      spareHeartTriggered: false,
+      freeFoulRemaining: config.modifiers.freeFoulPerGirone,
+      doublePlayRemaining: config.modifiers.doublePlayPerGirone,
+      echoTargetPlayerId: null,
+      finishedDispatched: false,
+    };
+
+    this.players = players;
+    this.sectors = computeSectors(
+      this.players.map((p) => p.id),
+      this.getRunSectorWeights()
+    );
+    for (const s of this.sectors) {
+      const p = this.players.find((pl) => pl.id === s.playerId);
+      if (p) {
+        const startPos = clampToSector(
+          polarToCartesian(s.centerAngle, GAME_CONFIG.arena.playerOrbitRadius),
+          s
+        );
+        p.pos = startPos;
+        p.vel = { x: 0, y: 0 };
+        p.angle = s.centerAngle;
+        p.targetAngle = s.centerAngle;
+        p.radius = Math.hypot(startPos.x, startPos.y);
+        p.targetRadius = p.radius;
+      }
+    }
+
+    const opp = resolveTargetPlayer('p0', null, this.sectors);
+    this.aimPos = opp ? polarToCartesian(opp.centerAngle, 0.68) : { x: 0, y: -0.68 };
+    this.keyboardCurve = 'straight';
+
+    this.resetRoundVariables();
+    this.tutorialActive = false;
+    this.tutorialStep = 0;
+    this.tutorialTimeLeftSec = 0;
+
+    this.sound.setIntensity(0);
+    if (!this.settings.muted) {
+      this.sound.startMusic();
+    }
+
+    this.countdownTimer = GAME_CONFIG.match.countdownSec + 0.55;
+    this.lastCountdownInt = 4;
+
+    this.posThrottler.reset();
+    this.input.clearState();
+    this.input.setEnabled(true);
+    this.syncBodyState();
+    this.emitHud(true);
+  }
+
+  private getRunSectorWeights(): Record<string, number> | undefined {
+    if (!this.runContext) return undefined;
+    const w = this.runContext.config.modifiers.sectorWidthWeight;
+    if (Math.abs(w - 1.0) < 0.001) return undefined;
+    return { p0: w };
+  }
+
   public startOnlineMatch(
     seatId: string,
     snapshot: OnlineMatchSnapshot,
     callbacks: OnlineEngineCallbacks
   ): void {
     this.onlineMode = true;
+    this.runContext = null;
     this.localPlayerId = seatId;
     this.onlineCallbacks = callbacks;
     this.isDemo = false;
@@ -923,6 +1188,7 @@ export class DevilsBallEngine {
       this.doubleBallEndMs = 0;
     }
 
+    this.updateRunSpecialRules(dt);
     this.updateDevils(dt);
     this.updateBalls(dt);
     this.updateActors(dt);
@@ -1083,7 +1349,8 @@ export class DevilsBallEngine {
     if (alive.length < 2) return;
 
     if (resetSpeed && !isExtraBall) {
-      this.baseFlightSec = GAME_CONFIG.ball.initialFlightSec;
+      const initSpeedMult = this.runContext ? this.runContext.config.modifiers.ballInitialSpeedMult : 1.0;
+      this.baseFlightSec = GAME_CONFIG.ball.initialFlightSec / initSpeedMult;
       this.consecutiveNeutrals = 0;
       this.rallyCount = 0;
       this.fireballKicksLeft = 0;
@@ -1102,11 +1369,16 @@ export class DevilsBallEngine {
       computeLandingPoint(targetSector, 'PERFECT', 'straight'),
       targetSector
     );
-    const durationSec = isExtraBall
+    let durationSec = isExtraBall
       ? GAME_CONFIG.ball.initialFlightSec
       : resetSpeed
       ? GAME_CONFIG.ball.serveFlightSec
       : this.baseFlightSec;
+
+    if (this.runContext && this.runContext.truceSlowHitsLeft > 0) {
+      durationSec /= Math.max(0.5, 1 - this.runContext.config.modifiers.truceSlowPct);
+      this.runContext.truceSlowHitsLeft--;
+    }
 
     const flight: BallFlight = {
       id: `ball_${this.ballSeq++}`,
@@ -1164,7 +1436,27 @@ export class DevilsBallEngine {
 
     const isFog =
       this.activeDisturbance?.type === 'fog' && this.simTimeMs <= this.activeDisturbance.endMs;
-    const diff = this.isDemo ? 'medium' : this.lobby.botDifficulty;
+    const diff: BotDifficulty = this.isDemo
+      ? 'medium'
+      : this.runContext?.botDifficultyById.get(defender.id) ?? this.lobby.botDifficulty;
+
+    let precisionPenalty = 0;
+    let echoWindowPenalty = 0;
+    if (this.runContext) {
+      const human = this.players.find((p) => p.isHuman && p.isAlive);
+      if (
+        human &&
+        human.lives < defender.lives &&
+        this.runContext.config.modifiers.underdogBotPenaltyPct > 0
+      ) {
+        precisionPenalty = this.runContext.config.modifiers.underdogBotPenaltyPct;
+      }
+      if (this.runContext.echoTargetPlayerId === defender.id) {
+        echoWindowPenalty = this.runContext.config.modifiers.perfectEchoPenaltyPct;
+        this.runContext.echoTargetPlayerId = null;
+      }
+    }
+
     flight.botDecision = planBotResponse({
       bot: defender,
       flight,
@@ -1172,6 +1464,8 @@ export class DevilsBallEngine {
       players: this.players,
       sectors: this.sectors,
       isFogActive: isFog,
+      precisionPenalty,
+      echoWindowPenalty,
     });
   }
 
@@ -1276,11 +1570,13 @@ export class DevilsBallEngine {
 
       // Controllo atterraggio a terra
       const landingMs = ball.startMs + ball.durationMs;
+      const runWindowMult = this.runContext ? this.runContext.config.modifiers.allTimingWindowMult : 1.0;
       const lateGraceMs =
         ball.humanMissedThisFlight || this.isDemo
           ? 0
           : GAME_CONFIG.timing.normalMs *
-            (ball.isFireball ? GAME_CONFIG.chaos.fireballWindowMultiplier : 1);
+            (ball.isFireball ? GAME_CONFIG.chaos.fireballWindowMultiplier : 1) *
+            runWindowMult;
 
       const effLanding = getEffectiveLanding(ball);
       const zone = classifyArenaPoint(effLanding, this.sectors);
@@ -1379,13 +1675,20 @@ export class DevilsBallEngine {
       return;
     }
 
-    const quality = judgeTiming(bestDelta, {
+    const runMods = this.runContext?.config.modifiers;
+    let quality = judgeTiming(bestDelta, {
       isOnline: this.network.isOnline,
       isFireball: ball.isFireball,
+      windowMultiplier: runMods?.allTimingWindowMult ?? 1.0,
+      perfectMultiplier: runMods?.perfectWindowMult ?? 1.0,
+      earlyGraceMs: runMods?.earlyGraceMs ?? 0,
     });
 
     if (!isValidHitQuality(quality)) {
       ball.humanMissedThisFlight = true;
+      if (this.runContext) {
+        this.runContext.humanPerfectStreak = 0;
+      }
       human.animState = 'kick';
       human.animTimer = 0.22;
       const msg = quality === 'EARLY' ? 'TROPPO PRESTO!' : 'TROPPO TARDI!';
@@ -1395,17 +1698,29 @@ export class DevilsBallEngine {
       return;
     }
 
-    // Controllo raggio di presa (0,09 raggi arena, +10% online)
+    // Controllo raggio di presa (0,09 raggi arena * eventuale modificatore Run)
     const effLanding = getEffectiveLanding(ball);
-    const catchTol = this.network.isOnline ? GAME_CONFIG.network.hostCatchToleranceMult : 1.0;
+    const catchTol =
+      (this.network.isOnline ? GAME_CONFIG.network.hostCatchToleranceMult : 1.0) *
+      (runMods?.catchRadiusMult ?? 1.0);
     if (!isWithinCatchRadius(human.pos, effLanding, catchTol)) {
       ball.humanMissedThisFlight = true;
+      if (this.runContext) {
+        this.runContext.humanPerfectStreak = 0;
+      }
       human.animState = 'kick';
       human.animTimer = 0.22;
       this.spawnCallout('TROPPO LONTANO!', 'AVVICINATI CON WASD', human.pos.x, human.pos.y, '#FF3B5C', 0.95);
       this.sound.playKick('EARLY');
       this.vibrate(30);
       return;
+    }
+
+    // Reliquia Doppio gioco: una volta a girone un Buono vale come Perfetto!
+    if (this.runContext && quality === 'GOOD' && this.runContext.doublePlayRemaining > 0) {
+      this.runContext.doublePlayRemaining--;
+      quality = 'PERFECT';
+      this.spawnCallout('DOPPIO GIOCO!', 'BUONO -> PERFETTO', human.pos.x, human.pos.y - 0.14, '#FFD23F', 0.92);
     }
 
     // Colpo VALIDO verso il punto esatto del mirino!
@@ -1488,13 +1803,16 @@ export class DevilsBallEngine {
       this.fireballKicksLeft--;
     }
 
-    // Calcolo accelerazione volo (regola esistente intatta)
+    // Calcolo accelerazione volo (regola esistente intatta + hook Run)
+    const runMods = this.runContext?.config.modifiers;
     const { nextBaseDurationSec, actualFlightDurationSec } = computeNextFlightDurationSec(
       oldBall.isExtraBall ? GAME_CONFIG.ball.initialFlightSec : this.baseFlightSec,
       {
         quality,
         isSuddenDeathDuel: this.suddenDeath,
         isFireball: nextIsFireball,
+        accelerationMultiplier: runMods?.ballAccelerationMult,
+        minFlightSecOverride: this.runContext?.config.gironeConfig.minFlightSec,
       }
     );
 
@@ -1502,11 +1820,65 @@ export class DevilsBallEngine {
       this.baseFlightSec = nextBaseDurationSec;
     }
 
+    let finalFlightSec = actualFlightDurationSec;
+    if (this.runContext && this.runContext.truceSlowHitsLeft > 0) {
+      finalFlightSec /= Math.max(0.5, 1 - this.runContext.config.modifiers.truceSlowPct);
+      this.runContext.truceSlowHitsLeft--;
+    }
+
     // Mira libera: punto casuale nel disco di errore attorno al mirino, deterministico col seme
     const speedRatio = this.getSpeedRatio();
-    const to = computeFreeAimLanding(clampedAim, quality, curve, speedRatio, seed);
+    const errorMult = kicker.isHuman && runMods ? runMods.aimErrorRadiusMult : 1.0;
+    const to = computeFreeAimLanding(clampedAim, quality, curve, speedRatio, seed, errorMult);
     const destZone = classifyArenaPoint(to, this.sectors);
     const intendedTargetId = destZone.zone === 'PLAYER' ? destZone.playerId : null;
+
+    // Effetti reliquie dell'umano su Perfetto / non-Perfetto
+    if (this.runContext && kicker.isHuman) {
+      if (quality === 'PERFECT') {
+        this.runContext.humanPerfectStreak++;
+        if (this.runContext.humanPerfectStreak > this.runContext.maxPerfectStreak) {
+          this.runContext.maxPerfectStreak = this.runContext.humanPerfectStreak;
+        }
+        // Corno d'oro: ogni 3 Perfetti di fila -> Scudo (max 1)
+        const comboNeed = this.runContext.config.modifiers.comboPerfectShieldEvery;
+        if (
+          comboNeed > 0 &&
+          this.runContext.humanPerfectStreak % comboNeed === 0 &&
+          !kicker.hasShield
+        ) {
+          kicker.hasShield = true;
+          this.sound.playPowerup('shield');
+          this.spawnCallout("CORNO D'ORO!", 'SCUDO ATTIVO', kicker.pos.x, kicker.pos.y - 0.14, '#2EF2FF', 0.95);
+        }
+        // Scarpini di brace: dopo un Perfetto, Fiamma 6s nel settore colpito
+        const flameSec = this.runContext.config.modifiers.perfectSpawnFlameSec;
+        if (flameSec > 0 && intendedTargetId && intendedTargetId !== kicker.id) {
+          const targetSec = this.sectors.find((s) => s.playerId === intendedTargetId);
+          if (targetSec) {
+            const fPos = clampToSector(polarToCartesian(targetSec.centerAngle, 0.66), targetSec);
+            this.activeDisturbance = {
+              id: `relic_flame_${this.simTimeMs}`,
+              type: 'flame',
+              casterId: kicker.id,
+              startMs: this.simTimeMs,
+              endMs: this.simTimeMs + flameSec * 1000,
+              position: fPos,
+            };
+          }
+        }
+        // Eco: prossimo colpo del bersaglio ha -10% finestre
+        if (
+          this.runContext.config.modifiers.perfectEchoPenaltyPct < 0 &&
+          intendedTargetId &&
+          intendedTargetId !== kicker.id
+        ) {
+          this.runContext.echoTargetPlayerId = intendedTargetId;
+        }
+      } else {
+        this.runContext.humanPerfectStreak = 0;
+      }
+    }
 
     const shouldGlow =
       this.lobby.chaosMode &&
@@ -1521,7 +1893,7 @@ export class DevilsBallEngine {
       from: kickPos,
       to,
       startMs: this.simTimeMs,
-      durationMs: actualFlightDurationSec * 1000,
+      durationMs: finalFlightSec * 1000,
       curve,
       kickerId: kicker.id,
       intendedTargetId,
@@ -1534,6 +1906,18 @@ export class DevilsBallEngine {
     this.applyActiveBounceToFlight(nextFlight);
     this.planBotForFlightIfNeeded(nextFlight);
     this.balls[ballIdx] = nextFlight;
+
+    // Mini-Boss "Doppietta": dal 5° scambio in poi seconda palla sempre attiva
+    if (
+      this.runContext &&
+      this.runContext.config.miniBossRuleId === 'double_ball_forever' &&
+      this.rallyCount >= RUN_CONFIG.bossRules.doubleBallAfterRally &&
+      !this.balls.some((b) => b.isExtraBall) &&
+      this.players.filter((p) => p.isAlive).length >= 2
+    ) {
+      this.spawnServeBall(false, true);
+      this.spawnCallout('DOPPIETTA!', 'DOPPIA PALLA ATTIVA', 0, -0.25, '#FFD23F', 0.95);
+    }
 
     if (!this.isDemo) {
       this.sound.playKick(quality, curve !== 'straight');
@@ -1651,7 +2035,27 @@ export class DevilsBallEngine {
       return;
     }
 
-    const res = applyLifeLossToPlayer(victim);
+    // Reliquia Moneta storta: primo fallo di tiro del girone costa 0 vite
+    if (
+      this.runContext &&
+      victim.isHuman &&
+      outcome.type === 'FOUL' &&
+      this.runContext.freeFoulRemaining > 0
+    ) {
+      this.runContext.freeFoulRemaining--;
+      this.sound.playShieldBlock();
+      this.spawnCallout('MONETA STORTA!', 'FALLO PERDONATO', landingPos.x, landingPos.y, '#FFD23F', 1.0);
+      if (!ball.isExtraBall) {
+        this.pauseTransitionTimer = 0.7;
+        this.pendingServeAfterPause = true;
+      }
+      this.emitHud(true);
+      return;
+    }
+
+    const lifeLossAmount =
+      this.runContext && victim.isHuman ? this.runContext.config.modifiers.lifeLossAmount : 1;
+    const res = applyLifeLossToPlayer(victim, lifeLossAmount);
     this.lastLifeLossMs = this.simTimeMs;
 
     if (res.shieldAbsorbed) {
@@ -1665,6 +2069,19 @@ export class DevilsBallEngine {
       }
       this.emitHud(true);
       return;
+    }
+
+    // Effetti Run alla perdita vita dell'umano (Tregua, Cuore di riserva, reset streak Perfetti)
+    if (this.runContext && victim.isHuman) {
+      this.runContext.livesLostInGirone += lifeLossAmount;
+      this.runContext.humanPerfectStreak = 0;
+      if (this.runContext.config.modifiers.truceSlowHits > 0 && !res.eliminated) {
+        this.runContext.truceSlowHitsLeft = this.runContext.config.modifiers.truceSlowHits;
+      }
+      if (this.runContext.spareHeartRemaining > 0 && !res.eliminated) {
+        this.runContext.spareHeartRemaining--;
+        this.runContext.spareHeartTriggered = true;
+      }
     }
 
     victim.animState = 'hurt';
@@ -1683,7 +2100,7 @@ export class DevilsBallEngine {
         ? `FALLO! (${outcome.reason})`
         : outcome.type === 'ANTI_BLOCK_PENALTY'
         ? 'ANTI-BLOCCO!'
-        : `${victim.name} -1 VITA`;
+        : `${victim.name} -${lifeLossAmount} ${lifeLossAmount > 1 ? 'VITE' : 'VITA'}`;
     this.spawnCallout(header, outcome.reason, landingPos.x, landingPos.y, '#FF3B5C', 1.05);
 
     if (res.eliminated) {
@@ -1702,8 +2119,18 @@ export class DevilsBallEngine {
         1.1
       );
 
+      // In Modalità Run, se il giocatore umano viene eliminato, la run termina subito
+      if (this.runContext && victim.isHuman) {
+        this.balls = [];
+        this.sound.stopMusic();
+        this.pendingGameOver = true;
+        this.endBeatTimer = 0.9;
+        this.emitHud(true);
+        return;
+      }
+
       const aliveIds = this.players.filter((p) => p.isAlive).map((p) => p.id);
-      this.sectors = computeSectors(aliveIds);
+      this.sectors = computeSectors(aliveIds, this.getRunSectorWeights());
       for (const s of this.sectors) {
         const pl = this.players.find((p) => p.id === s.playerId);
         if (pl) {
@@ -1780,6 +2207,83 @@ export class DevilsBallEngine {
     }
   }
 
+  private updateRunSpecialRules(dt: number): void {
+    if (!this.runContext || this.isDemo) return;
+
+    // Mini-Boss "Fiamme di casa": ogni 10s compare una zona Fiamma in un punto casuale
+    if (this.runContext.config.miniBossRuleId === 'home_flames') {
+      this.runContext.homeFlamesTimerSec -= dt;
+      if (this.runContext.homeFlamesTimerSec <= 0) {
+        this.runContext.homeFlamesTimerSec = RUN_CONFIG.bossRules.homeFlamesIntervalSec;
+        if (!this.activeDisturbance || this.simTimeMs >= this.activeDisturbance.endMs) {
+          const angle = Math.random() * Math.PI * 2;
+          const r = 0.34 + Math.random() * 0.44;
+          this.activeDisturbance = {
+            id: `miniboss_flame_${this.simTimeMs}`,
+            type: 'flame',
+            casterId: 'miniboss',
+            startMs: this.simTimeMs,
+            endMs: this.simTimeMs + RUN_CONFIG.bossRules.homeFlamesDurationSec * 1000,
+            position: polarToCartesian(angle, r),
+          };
+          this.sound.playDevilPower('flame');
+          this.spawnCallout('FIAMME DI CASA!', 'ZONA FIAMMA 6s', 0, -0.35, '#FF5A1F', 0.95);
+        }
+      }
+    }
+
+    // Boss Finale "Il Diavolo": lancia un disturbo casuale ogni 20s rispettando le regole dei diavoletti
+    if (this.runContext.bossPlayerId) {
+      const boss = this.players.find((p) => p.id === this.runContext!.bossPlayerId && p.isAlive);
+      if (boss) {
+        this.runContext.bossDisturbanceTimerSec -= dt;
+        if (this.runContext.bossDisturbanceTimerSec <= 0) {
+          // Rispetta le stesse protezioni dei diavoletti (mai ultimo secondo, mai 3s dopo vita persa, 1 solo attivo)
+          const fakeDevilCaster: PlayerState = { ...boss, isAlive: false, devilCooldownSec: 0 };
+          const check = canCastDevilPower({
+            caster: fakeDevilCaster,
+            devilsEnabled: true,
+            activeDisturbance: this.activeDisturbance,
+            nowMs: this.simTimeMs,
+            lastLifeLossMs: this.lastLifeLossMs,
+            balls: this.balls,
+            isPausedOrTransition: this.countdownTimer > 0 || this.pauseTransitionTimer > 0,
+          });
+          if (check.canCast) {
+            const power = chooseBotDevilPower();
+            const dist = createDevilDisturbance(power, boss.id, this.simTimeMs, this.balls);
+            this.applyUmbrellaProtectionIfNeeded(dist);
+            this.activeDisturbance = dist;
+            this.runContext.bossDisturbanceTimerSec =
+              this.runContext.config.gironeConfig.bossDisturbanceIntervalSec ??
+              RUN_CONFIG.bossRules.devilDisturbanceIntervalSec;
+            this.sound.playDevilPower(power);
+            this.spawnCallout('POTERE DEL DIAVOLO!', power.toUpperCase(), 0, -0.35, '#FF3B5C', 1.05);
+            this.emitHud(true);
+          } else {
+            // Riprova tra 1s appena le regole di sicurezza lo permettono
+            this.runContext.bossDisturbanceTimerSec = 1.0;
+          }
+        }
+      }
+    }
+  }
+
+  private applyUmbrellaProtectionIfNeeded(dist: ActiveDisturbance): void {
+    if (!this.runContext || !this.runContext.config.modifiers.ignoreWind || dist.type !== 'wind') {
+      return;
+    }
+    const human = this.players.find((p) => p.isHuman && p.isAlive);
+    if (!human) return;
+    for (const ball of this.balls) {
+      const baseZone = classifyArenaPoint(ball.to, this.sectors);
+      if (baseZone.zone === 'PLAYER' && baseZone.playerId === human.id) {
+        ball.windShift = undefined;
+        ball.windApplied = false;
+      }
+    }
+  }
+
   private tryActivateDevilPower(caster: PlayerState, type: DevilPowerType): boolean {
     const check = canCastDevilPower({
       caster,
@@ -1794,6 +2298,7 @@ export class DevilsBallEngine {
     if (!check.canCast) return false;
 
     const dist = createDevilDisturbance(type, caster.id, this.simTimeMs, this.balls);
+    this.applyUmbrellaProtectionIfNeeded(dist);
     this.activeDisturbance = dist;
     caster.devilCooldownSec = GAME_CONFIG.devilPowers.cooldownSec;
 
@@ -1879,6 +2384,7 @@ export class DevilsBallEngine {
           dt,
           assistLevel: 'off',
           assistTarget: null,
+          speedMultiplier: this.runContext?.config.modifiers.moveSpeedMult ?? 1.0,
         });
         p.pos = step.pos;
         p.vel = step.vel;
@@ -2001,6 +2507,27 @@ export class DevilsBallEngine {
     const human = this.players.find((p) => p.isHuman);
     const durationSec = Math.max(1, Math.round((this.simTimeMs - this.matchStartMs) / 1000));
 
+    // In Modalità Run, consegna il report al gestore Run invece del modale standard
+    if (this.runContext && !this.runContext.finishedDispatched) {
+      this.runContext.finishedDispatched = true;
+      const ctx = this.runContext;
+      const report: GironeMatchReport = {
+        won: Boolean(human && human.isAlive && winner.isHuman),
+        livesLeft: human ? human.lives : 0,
+        livesLostInGirone: ctx.livesLostInGirone,
+        perfectHits: human?.perfectHits ?? 0,
+        maxPerfectStreak: ctx.maxPerfectStreak,
+        totalHits: human?.totalHits ?? 0,
+        durationSec,
+        spareHeartTriggered: ctx.spareHeartTriggered,
+      };
+      this.matchSummary = null;
+      this.syncBodyState();
+      this.emitHud(true);
+      ctx.onFinished(report);
+      return;
+    }
+
     this.matchSummary = {
       winnerId: winner.id,
       winnerName: winner.name,
@@ -2094,6 +2621,18 @@ export class DevilsBallEngine {
       duelSuddenDeath: this.suddenDeath,
       speedRatio: this.getSpeedRatio(),
       isVictoryCelebration: this.screen === 'gameover',
+      runVisuals: this.runContext
+        ? {
+            ignoreCurveDelay: this.runContext.config.modifiers.ignoreCurveDelay,
+            ignoreFog: this.runContext.config.modifiers.ignoreFog,
+            denseFogLastMs:
+              this.runContext.config.miniBossRuleId === 'dense_fog'
+                ? RUN_CONFIG.bossRules.denseFogLastMs
+                : 0,
+            catchRadiusMult: this.runContext.config.modifiers.catchRadiusMult,
+            aimErrorRadiusMult: this.runContext.config.modifiers.aimErrorRadiusMult,
+          }
+        : null,
     });
   }
 
@@ -2150,6 +2689,14 @@ export class DevilsBallEngine {
 
     const queuedDevilPower = human && !human.isAlive ? human.queuedDevilPower ?? null : null;
 
+    const runBossLives =
+      this.runContext?.bossPlayerId
+        ? this.players.find((p) => p.id === this.runContext!.bossPlayerId)?.lives ?? 0
+        : 0;
+    const runKey = this.runContext
+      ? `${this.runContext.config.gironeConfig.girone}:${runBossLives}:${this.runContext.truceSlowHitsLeft}:${this.runContext.humanPerfectStreak}`
+      : 'no';
+
     const hudKey = [
       this.screen,
       this.isDemo ? 1 : 0,
@@ -2174,6 +2721,7 @@ export class DevilsBallEngine {
       this.keyboardCurve,
       this.tutorialActive ? `${this.tutorialStep}:${tutSec}` : '0',
       this.matchSummary ? 1 : 0,
+      runKey,
     ].join('|');
 
     if (!force && hudKey === this.lastHudKey) return;
@@ -2223,6 +2771,32 @@ export class DevilsBallEngine {
       tutorialTimeLeftSec: this.tutorialTimeLeftSec,
       lastCallout: this.lastCalloutText,
       matchSummary: this.matchSummary,
+      runHudInfo: this.runContext
+        ? (() => {
+            const boss = this.runContext.bossPlayerId
+              ? this.players.find((p) => p.id === this.runContext!.bossPlayerId)
+              : null;
+            const ruleTag = this.runContext.config.miniBossRuleId
+              ? MINI_BOSS_RULE_BY_ID[this.runContext.config.miniBossRuleId].shortTag
+              : null;
+            return {
+              girone: this.runContext.config.gironeConfig.girone,
+              totalGironi: RUN_CONFIG.totalGironi,
+              gironeTitle: this.runContext.config.gironeConfig.title,
+              ruleTag,
+              anime: this.runContext.config.anime,
+              relicIcons: this.runContext.config.relicIds
+                .map((id) => UPGRADE_BY_ID[id])
+                .filter(Boolean)
+                .map((u) => ({ id: u.id, icon: u.icon, name: u.name })),
+              bossName: boss && boss.isAlive ? boss.name : null,
+              bossLives: boss ? boss.lives : 0,
+              bossMaxLives: boss ? boss.maxLives : 0,
+              truceHitsLeft: this.runContext.truceSlowHitsLeft,
+              perfectStreak: this.runContext.humanPerfectStreak,
+            };
+          })()
+        : null,
     });
   }
 }

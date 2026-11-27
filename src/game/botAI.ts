@@ -97,10 +97,14 @@ export function planBotResponse(params: {
   players: PlayerState[];
   sectors: Sector[];
   isFogActive: boolean;
+  precisionPenalty?: number;
+  echoWindowPenalty?: number;
   rng?: () => number;
 }): BotPlan {
   const rng = params.rng ?? Math.random;
   const profile = GAME_CONFIG.bots[params.difficulty];
+  const penaltyScale =
+    1 + Math.max(0, params.precisionPenalty ?? 0) + Math.abs(params.echoWindowPenalty ?? 0);
 
   const landingMs = params.flight.startMs + params.flight.durationMs;
   const trueLanding = getEffectiveLanding(params.flight);
@@ -126,7 +130,7 @@ export function planBotResponse(params: {
     ? 0.03
     : 0.012;
   const jitterAngle = rng() * Math.PI * 2;
-  const jitterDist = rng() * perceptionJitter;
+  const jitterDist = rng() * perceptionJitter * penaltyScale;
   const perceivedLanding: Vec2 = {
     x: trueLanding.x + Math.cos(jitterAngle) * jitterDist,
     y: trueLanding.y + Math.sin(jitterAngle) * jitterDist,
@@ -135,7 +139,10 @@ export function planBotResponse(params: {
   // Penalità Nebbia e palla curva (riducono la precisione del bot come per gli umani)
   const fogMult = params.isFogActive ? profile.fogPenaltyMultiplier : 1.0;
   const curvePenalty = params.flight.curve !== 'straight' ? 1.25 : 1.0;
-  const effectiveFailChance = Math.min(0.6, profile.failChance * fogMult * curvePenalty);
+  const effectiveFailChance = Math.min(
+    0.65,
+    profile.failChance * fogMult * curvePenalty * penaltyScale
+  );
   const willFail = rng() < effectiveFailChance;
 
   const reactionStress = params.flight.durationMs < profile.reactionMs * 2.2 ? 1.25 : 1.0;
@@ -146,7 +153,8 @@ export function planBotResponse(params: {
     timingOffsetMs = sign * (GAME_CONFIG.timing.normalMs + 55 + rng() * 90);
   } else {
     const gaussianApprox = rng() + rng() - 1;
-    timingOffsetMs = gaussianApprox * profile.timingErrorMs * fogMult * curvePenalty * reactionStress;
+    timingOffsetMs =
+      gaussianApprox * profile.timingErrorMs * fogMult * curvePenalty * reactionStress * penaltyScale;
   }
 
   let curve: CurveType = 'straight';

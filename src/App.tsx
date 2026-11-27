@@ -4,6 +4,17 @@ import { LobbyModal } from './components/LobbyModal';
 import { MobileControls } from './components/MobileControls';
 import { CreditsModal, EndMatchModal, PauseModal, SettingsModal } from './components/Modals';
 import { OnlineLobbyModal } from './components/OnlineLobbyModal';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import {
+  GironeVictoryModal,
+  RunCollectionModal,
+  RunMapModal,
+  RunRewardModal,
+  RunSetupModal,
+  RunShopModal,
+  RunSummaryModal,
+  RunTutorialModal,
+} from './components/RunUI';
 import { TitleScreen } from './components/TitleScreen';
 import { GAME_CONFIG } from './config/gameConfig';
 import { DevilsBallEngine } from './game/engine';
@@ -15,6 +26,30 @@ import {
   type OnlineRoomState,
 } from './game/networkSync';
 import { P2PHostClientNetwork, type P2PRole } from './game/p2pNetwork';
+import { RUN_CHARACTER_BY_ID } from './game/relicsData';
+import {
+  advanceToNextGirone,
+  applyUpgradeToRun,
+  createNewRun,
+  generateRandomSeed,
+  generateRewardOffers,
+  generateShopOffers,
+  getActiveRunModifiers,
+  getGironeConfig,
+  isCharacterUnlocked,
+  purchaseShopOffer,
+  rerollShop,
+  resolveGironeResult,
+  type ActiveRunState,
+} from './game/runLogic';
+import {
+  exportRunSaveJson,
+  importRunSaveJson,
+  loadRunSave,
+  resetRunSave,
+  saveRunSave,
+  type RunSaveData,
+} from './game/runSave';
 import type { DevilPowerType, HudSnapshot, LobbyConfig, UserSettings, Vec2 } from './game/types';
 
 const SETTINGS_STORAGE_KEY = 'devils_ball_settings_v1';
@@ -125,6 +160,22 @@ export default function App() {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() => detectTouchDevice());
 
+  // Stato Modalità Run (offline, salvato in locale)
+  const [runSave, setRunSave] = useState<RunSaveData>(() => loadRunSave());
+  const [runSetupOpen, setRunSetupOpen] = useState(false);
+  const [runFlowOpen, setRunFlowOpen] = useState(false);
+  const [runCollectionOpen, setRunCollectionOpen] = useState(false);
+  const [runTutorialOpen, setRunTutorialOpen] = useState(false);
+  const [runSelectedCharId, setRunSelectedCharId] = useState<string>('nina');
+  const [runSeedInput, setRunSeedInput] = useState<string>(() => generateRandomSeed());
+  const [inRunMatch, setInRunMatch] = useState(false);
+  const [runEndState, setRunEndState] = useState<{
+    run: ActiveRunState;
+    newlyUnlockedAchievements: string[];
+    newlyUnlockedCharacters: string[];
+    newlyUnlockedRelics: string[];
+  } | null>(null);
+
   // Stato multiplayer online P2P (Host = Server)
   const [onlineStatus, setOnlineStatus] = useState<OnlineConnectionStatus>('disconnected');
   const [onlineRole, setOnlineRole] = useState<P2PRole>('idle');
@@ -137,6 +188,15 @@ export default function App() {
 
   const lobbyRef = useRef(lobby);
   lobbyRef.current = lobby;
+
+  const runSaveRef = useRef(runSave);
+  runSaveRef.current = runSave;
+
+  const persistRunSave = useCallback((next: RunSaveData) => {
+    runSaveRef.current = next;
+    setRunSave(next);
+    saveRunSave(next);
+  }, []);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -306,6 +366,10 @@ export default function App() {
         handleLobbyChange(overrideLobby);
       }
       setInOnlineMatch(false);
+      setInRunMatch(false);
+      setRunSetupOpen(false);
+      setRunFlowOpen(false);
+      setRunEndState(null);
       setLobbyOpen(false);
       setOnlineOpen(false);
       setSettingsOpen(false);
@@ -315,6 +379,240 @@ export default function App() {
     },
     [lobby, handleLobbyChange]
   );
+
+  // ==================== AZIONI MODALITÀ RUN ====================
+  const handleOpenRunSetup = useCallback(() => {
+    engineRef.current?.sound.playUiClick();
+    setLobbyOpen(false);
+    setOnlineOpen(false);
+    setCreditsOpen(false);
+    setRunEndState(null);
+    setRunSetupOpen(true);
+    if (!runSaveRef.current.meta.tutorialCompleted) {
+      setRunTutorialOpen(true);
+    }
+  }, []);
+
+  const handleCompleteRunTutorial = useCallback(() => {
+    setRunTutorialOpen(false);
+    if (!runSaveRef.current.meta.tutorialCompleted) {
+      const next: RunSaveData = {
+        ...runSaveRef.current,
+        meta: { ...runSaveRef.current.meta, tutorialCompleted: true },
+      };
+      persistRunSave(next);
+    }
+  }, [persistRunSave]);
+
+  const handleStartNewRun = useCallback(
+    (isDaily: boolean) => {
+      engineRef.current?.sound.playUiClick();
+      const curMeta = runSaveRef.current.meta;
+      const charId = isCharacterUnlocked(runSelectedCharId, curMeta) ? runSelectedCharId : 'nina';
+      const freshRun = createNewRun({
+        characterId: charId,
+        seed: isDaily ? undefined : runSeedInput,
+        isDaily,
+      });
+      persistRunSave({
+        ...runSaveRef.current,
+        activeRun: freshRun,
+      });
+      setRunEndState(null);
+      setRunSetupOpen(false);
+      setRunFlowOpen(true);
+    },
+    [runSelectedCharId, runSeedInput, persistRunSave]
+  );
+
+  const handleContinueSavedRun = useCallback(() => {
+    if (!runSaveRef.current.activeRun) return;
+    engineRef.current?.sound.playUiClick();
+    setRunEndState(null);
+    setRunSetupOpen(false);
+    setRunFlowOpen(true);
+  }, []);
+
+  const handleLaunchRunGirone = useCallback(() => {
+    const active = runSaveRef.current.activeRun;
+    if (!active) return;
+    const gironeConfig = getGironeConfig(active.currentGirone);
+    const modifiers = getActiveRunModifiers(active);
+    const charDef = RUN_CHARACTER_BY_ID[active.characterId];
+    const playingRun: ActiveRunState = { ...active, phase: 'playing' };
+
+    persistRunSave({
+      ...runSaveRef.current,
+      activeRun: playingRun,
+    });
+
+    setInOnlineMatch(false);
+    setInRunMatch(true);
+    setRunSetupOpen(false);
+    setRunFlowOpen(false);
+    setRunEndState(null);
+
+    engineRef.current?.startRunGirone(
+      {
+        gironeConfig,
+        characterId: active.characterId,
+        humanName: charDef?.name ?? 'NINA',
+        lives: active.lives,
+        maxLives: active.maxLives,
+        anime: active.anime,
+        relicIds: active.relicIds,
+        miniBossRuleId: gironeConfig.isMiniBoss ? active.miniBossRuleId : null,
+        modifiers,
+        seed: active.seed,
+      },
+      (report) => {
+        const latestSave = runSaveRef.current;
+        const currentActive = latestSave.activeRun ?? playingRun;
+        const resolved = resolveGironeResult({
+          run: currentActive,
+          report,
+          meta: latestSave.meta,
+        });
+
+        setInRunMatch(false);
+        engineRef.current?.startDemoScene();
+
+        if (resolved.run.phase === 'run_victory' || resolved.run.phase === 'run_defeat') {
+          persistRunSave({
+            ...latestSave,
+            activeRun: null,
+            meta: resolved.meta,
+          });
+          setRunFlowOpen(false);
+          setRunEndState({
+            run: resolved.run,
+            newlyUnlockedAchievements: resolved.newlyUnlockedAchievements,
+            newlyUnlockedCharacters: resolved.newlyUnlockedCharacters,
+            newlyUnlockedRelics: resolved.newlyUnlockedRelics,
+          });
+        } else {
+          persistRunSave({
+            ...latestSave,
+            activeRun: resolved.run,
+            meta: resolved.meta,
+          });
+          setRunFlowOpen(true);
+        }
+      }
+    );
+    canvasRef.current?.focus();
+  }, [persistRunSave]);
+
+  const handleProceedToReward = useCallback(() => {
+    const active = runSaveRef.current.activeRun;
+    if (!active) return;
+    engineRef.current?.sound.playUiClick();
+    const { run: withReward } = generateRewardOffers(active, runSaveRef.current.meta);
+    persistRunSave({
+      ...runSaveRef.current,
+      activeRun: { ...withReward, phase: 'reward' },
+    });
+  }, [persistRunSave]);
+
+  const handlePickReward = useCallback(
+    (upgradeId: string, replaceRelicId?: string) => {
+      const active = runSaveRef.current.activeRun;
+      if (!active) return;
+      engineRef.current?.sound.playUiClick();
+      const applied = applyUpgradeToRun(active, upgradeId, replaceRelicId);
+      if (!applied.ok) return;
+      const withShop = generateShopOffers(applied.run, runSaveRef.current.meta);
+      persistRunSave({
+        ...runSaveRef.current,
+        activeRun: { ...withShop, phase: 'shop' },
+      });
+    },
+    [persistRunSave]
+  );
+
+  const handleSkipReward = useCallback(() => {
+    const active = runSaveRef.current.activeRun;
+    if (!active) return;
+    engineRef.current?.sound.playUiClick();
+    const withShop = generateShopOffers(active, runSaveRef.current.meta);
+    persistRunSave({
+      ...runSaveRef.current,
+      activeRun: { ...withShop, phase: 'shop' },
+    });
+  }, [persistRunSave]);
+
+  const handleBuyShopOffer = useCallback(
+    (offerIndex: number, replaceRelicId?: string) => {
+      const active = runSaveRef.current.activeRun;
+      if (!active) return;
+      const res = purchaseShopOffer(active, offerIndex, replaceRelicId);
+      if (!res.ok) return;
+      engineRef.current?.sound.playUiClick();
+      persistRunSave({
+        ...runSaveRef.current,
+        activeRun: res.run,
+      });
+    },
+    [persistRunSave]
+  );
+
+  const handleRerollShop = useCallback(() => {
+    const active = runSaveRef.current.activeRun;
+    if (!active) return;
+    const rerolled = rerollShop(active, runSaveRef.current.meta);
+    if (!rerolled) return;
+    engineRef.current?.sound.playUiClick();
+    persistRunSave({
+      ...runSaveRef.current,
+      activeRun: rerolled,
+    });
+  }, [persistRunSave]);
+
+  const handleLeaveShop = useCallback(() => {
+    const active = runSaveRef.current.activeRun;
+    if (!active) return;
+    engineRef.current?.sound.playUiClick();
+    const nextMap = advanceToNextGirone(active);
+    persistRunSave({
+      ...runSaveRef.current,
+      activeRun: nextMap,
+    });
+  }, [persistRunSave]);
+
+  const handleExportRunProgress = useCallback(() => {
+    const json = exportRunSaveJson(runSaveRef.current);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `devils-ball-run-progress.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const handleImportRunProgress = useCallback(
+    (rawJson: string): { ok: boolean; error?: string } => {
+      const res = importRunSaveJson(rawJson);
+      if (!res.ok) return { ok: false, error: res.error };
+      persistRunSave(res.data);
+      return { ok: true };
+    },
+    [persistRunSave]
+  );
+
+  const handleResetRunProgress = useCallback(() => {
+    const fresh = resetRunSave();
+    runSaveRef.current = fresh;
+    setRunSave(fresh);
+    setRunFlowOpen(false);
+    setRunEndState(null);
+    if (inRunMatch) {
+      setInRunMatch(false);
+      engineRef.current?.startDemoScene();
+    }
+  }, [inRunMatch]);
 
   // Azioni Online P2P (Host = Server)
   const handleOpenOnline = useCallback(() => {
@@ -423,6 +721,10 @@ export default function App() {
     onlineRoom && onlineClientId && onlineRoom.hostClientId === onlineClientId
   );
 
+  const activeRun = runSave.activeRun;
+  const anyRunModalOpen =
+    runSetupOpen || runFlowOpen || runCollectionOpen || runTutorialOpen || Boolean(runEndState);
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#14061F]">
       {/* Canvas isolato a pieno schermo: non si smonta mai sugli aggiornamenti UI */}
@@ -440,8 +742,12 @@ export default function App() {
       {hud.screen === 'title' && (
         <TitleScreen
           muted={settings.muted}
-          hasModalOpen={lobbyOpen || onlineOpen || settingsOpen || creditsOpen}
+          hasSavedRun={Boolean(activeRun)}
+          savedRunGirone={activeRun?.currentGirone}
+          hasModalOpen={lobbyOpen || onlineOpen || settingsOpen || creditsOpen || anyRunModalOpen}
           onQuickStart={() => handleStartMatch()}
+          onOpenRun={handleOpenRunSetup}
+          onContinueRun={handleContinueSavedRun}
           onOpenOnline={handleOpenOnline}
           onOpenLobby={() => {
             engineRef.current?.sound.playUiClick();
@@ -480,7 +786,8 @@ export default function App() {
         !lobbyOpen &&
         !onlineOpen &&
         !settingsOpen &&
-        !creditsOpen && (
+        !creditsOpen &&
+        !anyRunModalOpen && (
           <MobileControls
             moveStyle={settings.mobileMoveStyle}
             leftHanded={settings.mobileLeftHanded}
@@ -497,6 +804,7 @@ export default function App() {
       {hud.screen === 'paused' && !settingsOpen && (
         <PauseModal
           isOnline={inOnlineMatch}
+          isRunMode={inRunMatch}
           onResume={() => engineRef.current?.resumeGame()}
           onRestart={() => handleStartMatch()}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -505,6 +813,15 @@ export default function App() {
             if (inOnlineMatch) {
               handleLeaveOnlineRoom();
               setOnlineOpen(false);
+            } else if (inRunMatch) {
+              setInRunMatch(false);
+              if (runSaveRef.current.activeRun) {
+                persistRunSave({
+                  ...runSaveRef.current,
+                  activeRun: { ...runSaveRef.current.activeRun, phase: 'map' },
+                });
+              }
+              engineRef.current?.startDemoScene();
             } else {
               engineRef.current?.startDemoScene();
             }
@@ -512,8 +829,8 @@ export default function App() {
         />
       )}
 
-      {/* Modale Fine Partita & Podio */}
-      {hud.screen === 'gameover' && hud.matchSummary && (
+      {/* Modale Fine Partita & Podio (solo modalità Bot / Online) */}
+      {hud.screen === 'gameover' && hud.matchSummary && !inRunMatch && (
         <EndMatchModal
           summary={hud.matchSummary}
           isOnline={inOnlineMatch}
@@ -570,17 +887,102 @@ export default function App() {
         />
       )}
 
+      {/* ==================== MODALI MODALITÀ RUN ==================== */}
+      {runSetupOpen && !runCollectionOpen && !runTutorialOpen && (
+        <RunSetupModal
+          meta={runSave.meta}
+          savedActiveRun={activeRun}
+          selectedCharId={runSelectedCharId}
+          seedInput={runSeedInput}
+          onSelectChar={setRunSelectedCharId}
+          onSeedChange={setRunSeedInput}
+          onRandomizeSeed={() => setRunSeedInput(generateRandomSeed())}
+          onStartNormalRun={() => handleStartNewRun(false)}
+          onStartDailyRun={() => handleStartNewRun(true)}
+          onContinueRun={handleContinueSavedRun}
+          onOpenCollection={() => setRunCollectionOpen(true)}
+          onOpenTutorial={() => setRunTutorialOpen(true)}
+          onClose={() => setRunSetupOpen(false)}
+        />
+      )}
+
+      {runFlowOpen && activeRun && !runTutorialOpen && activeRun.phase === 'map' && (
+        <RunMapModal
+          run={activeRun}
+          onStartGirone={handleLaunchRunGirone}
+          onSaveAndExit={() => setRunFlowOpen(false)}
+          onOpenTutorial={() => setRunTutorialOpen(true)}
+        />
+      )}
+
+      {runFlowOpen && activeRun && activeRun.phase === 'girone_victory' && (
+        <GironeVictoryModal run={activeRun} onContinueToReward={handleProceedToReward} />
+      )}
+
+      {runFlowOpen && activeRun && activeRun.phase === 'reward' && (
+        <RunRewardModal
+          run={activeRun}
+          onPickReward={handlePickReward}
+          onSkipReward={handleSkipReward}
+        />
+      )}
+
+      {runFlowOpen && activeRun && activeRun.phase === 'shop' && (
+        <RunShopModal
+          run={activeRun}
+          onBuyOffer={handleBuyShopOffer}
+          onReroll={handleRerollShop}
+          onLeaveShop={handleLeaveShop}
+        />
+      )}
+
+      {runEndState && (
+        <RunSummaryModal
+          run={runEndState.run}
+          meta={runSave.meta}
+          newlyUnlockedAchievements={runEndState.newlyUnlockedAchievements}
+          newlyUnlockedCharacters={runEndState.newlyUnlockedCharacters}
+          newlyUnlockedRelics={runEndState.newlyUnlockedRelics}
+          onNewRun={() => {
+            setRunEndState(null);
+            setRunSeedInput(generateRandomSeed());
+            setRunSetupOpen(true);
+          }}
+          onExitToTitle={() => {
+            setRunEndState(null);
+          }}
+        />
+      )}
+
+      {runCollectionOpen && (
+        <RunCollectionModal meta={runSave.meta} onClose={() => setRunCollectionOpen(false)} />
+      )}
+
+      {runTutorialOpen && (
+        <RunTutorialModal
+          onComplete={handleCompleteRunTutorial}
+          onSkip={handleCompleteRunTutorial}
+        />
+      )}
+
       {/* Modale Impostazioni */}
       {settingsOpen && (
         <SettingsModal
           settings={settings}
           onChange={handleSettingsChange}
           onClose={() => setSettingsOpen(false)}
+          careerAnime={runSave.meta.careerAnime}
+          onExportRunProgress={handleExportRunProgress}
+          onImportRunProgress={handleImportRunProgress}
+          onResetRunProgress={handleResetRunProgress}
         />
       )}
 
       {/* Modale Crediti & Privacy */}
       {creditsOpen && <CreditsModal onClose={() => setCreditsOpen(false)} />}
+
+      {/* Indicatore stato offline PWA */}
+      <OfflineIndicator />
     </main>
   );
 }
