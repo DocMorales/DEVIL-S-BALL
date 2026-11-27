@@ -43,6 +43,13 @@ import {
   pickChaosPowerup,
   rollNextChaosGlowThreshold,
 } from './chaosPowerups';
+import {
+  buildLightningPolyline,
+  evaluateLightningState,
+  LAVA_FLOW_STREAMS,
+  samplePolyline,
+  VOLCANIC_LIGHTNING_BOLTS,
+} from '../theme/volcanicFx';
 import { chooseBotAimPoint, chooseBotTarget, planBotResponse } from './botAI';
 import {
   analyzeSwipePoints,
@@ -938,6 +945,39 @@ test('resolveDevilPowerBooking handles immediate cast, booking, switching, cance
     { action: 'cancelled', nextQueued: null }
   );
 });
+
+test('volcanicFx samples lava flow streams smoothly and fires deterministic lightning strikes', () => {
+  // Cascata lavica e colate hanno punti validi e campionamento continuo [0..1]
+  const waterfall = LAVA_FLOW_STREAMS.find((s) => s.kind === 'waterfall')!;
+  assert.ok(waterfall, 'Deve esistere la cascata lavica');
+  const startPt = samplePolyline(waterfall.points, 0);
+  const midPt = samplePolyline(waterfall.points, 0.5);
+  const endPt = samplePolyline(waterfall.points, 1);
+  assert.equal(startPt.x, waterfall.points[0].x);
+  assert.equal(startPt.y, waterfall.points[0].y);
+  assert.equal(endPt.x, waterfall.points[waterfall.points.length - 1].x);
+  assert.equal(endPt.y, waterfall.points[waterfall.points.length - 1].y);
+  assert.ok(midPt.y > startPt.y && midPt.y < endPt.y, 'La cascata scorre dall alto verso il basso');
+  assert.ok(Math.abs(Math.hypot(midPt.tx, midPt.ty) - 1) < 1e-6);
+
+  // Fulmini vulcanici: attivi nella finestra di scarica, spenti fuori ciclo, geometria biforcuta deterministica
+  const bolt = VOLCANIC_LIGHTNING_BOLTS[0];
+  const strikeTime = bolt.cycleSec - bolt.phaseOffsetSec + bolt.flashDurationSec * 0.2;
+  const activeState = evaluateLightningState(strikeTime, bolt);
+  assert.equal(activeState.active, true);
+  assert.ok(activeState.intensity > 0.5 && activeState.skyFlashAlpha > 0);
+
+  const quietState = evaluateLightningState(strikeTime + bolt.flashDurationSec + 0.5, bolt);
+  assert.equal(quietState.active, false);
+  assert.equal(quietState.intensity, 0);
+
+  const poly1 = buildLightningPolyline(bolt, activeState.strikeSeed);
+  const poly2 = buildLightningPolyline(bolt, activeState.strikeSeed);
+  assert.deepEqual(poly1, poly2);
+  assert.equal(poly1.main.length, bolt.segments + 1);
+  assert.ok(poly1.branch.length >= 3);
+});
+
 
 
 

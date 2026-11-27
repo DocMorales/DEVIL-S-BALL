@@ -107,22 +107,25 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-[#0C0314]/88 p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[#08040C]/88 backdrop-blur-[2px] p-3 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="online-lobby-title"
     >
-      <div className="pixel-panel w-full max-w-3xl p-4 sm:p-5 my-auto max-h-[94vh] overflow-y-auto">
+      <div className="forge-panel w-full max-w-3xl p-4 sm:p-6 my-auto max-h-[94vh] overflow-y-auto">
         {/* Intestazione */}
-        <div className="flex items-center justify-between gap-4 border-b-2 border-[#421A66] pb-2.5 mb-3">
+        <div className="flex items-center justify-between gap-4 border-b-2 forge-divider pb-3 mb-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <Globe className="w-5 h-5 text-[#2EF2FF]" />
-              <h2 id="online-lobby-title" className="font-pixel text-sm sm:text-base text-[#2EF2FF]">
+              <Globe className="w-5 h-5 text-[#FFD23F]" />
+              <h2
+                id="online-lobby-title"
+                className="font-pixel text-sm sm:text-base text-[#FFD23F] forge-title-glow"
+              >
                 MULTIPLAYER ONLINE P2P
               </h2>
             </div>
-            <p className="text-xs text-[#F5EEDC]/75 mt-0.5">
+            <p className="text-xs text-[#D6C7B5] mt-1">
               {room
                 ? 'Il browser dell’Host fa da server: condividi il codice o il link diretto con gli amici.'
                 : 'Chi crea la stanza fa da server diretto (P2P); gli amici entrano col codice a 4 lettere.'}
@@ -135,7 +138,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               onClose();
             }}
             aria-label="Chiudi multiplayer online"
-            className="pixel-btn bg-[#2C1244] hover:bg-[#411B64] text-[#F5EEDC] w-9 h-9 flex items-center justify-center shrink-0"
+            className="forge-btn forge-btn-iron w-9 h-9 flex items-center justify-center shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -145,7 +148,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
         {errorMessage && (
           <div
             role="alert"
-            className="mb-3 bg-[#3D0C1D] border-2 border-[#FF3B5C] px-3 py-2 text-xs font-pixel text-[#FFD23F]"
+            className="mb-3 bg-[#361015] border-2 border-[#E8551B] px-3 py-2 text-xs font-pixel text-[#FFD23F]"
           >
             {errorMessage}
           </div>
@@ -153,12 +156,12 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
 
         {/* Stato connessione attivo SOLO quando ci si sta connettendo a un Host */}
         {role === 'client' && connectionStatus === 'connecting' && !room && (
-          <div className="mb-3 bg-[#150722] border-2 border-[#2EF2FF] px-3 py-2 text-xs font-pixel text-[#2EF2FF] flex items-center justify-between gap-2">
+          <div className="mb-3 forge-well border-[#F0B94B] px-3 py-2 text-xs font-pixel text-[#FFD23F] flex items-center justify-between gap-2">
             <span>CONNESSIONE ALL&apos;HOST IN CORSO...</span>
             <button
               type="button"
               onClick={onLeaveRoom}
-              className="pixel-btn bg-[#2C1244] text-[#F5EEDC] text-[9px] px-2.5 py-1"
+              className="forge-btn forge-btn-iron text-[9px] px-2.5 py-1 whitespace-nowrap"
             >
               ANNULLA
             </button>
@@ -173,7 +176,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               <div>
                 <label
                   htmlFor="online-nickname-input"
-                  className="block font-pixel text-[10px] text-[#2EF2FF] mb-2"
+                  className="block font-pixel text-[10px] text-[#F0B94B] mb-2"
                 >
                   IL TUO NICKNAME (2-16 CAR.)
                 </label>
@@ -184,13 +187,13 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   value={playerName}
                   onChange={(e) => onChangeProfile(e.target.value, playerPresetId)}
                   placeholder="ROCCO"
-                  className="w-full min-w-0 bg-[#12051D] border-2 border-[#F5EEDC] px-3 py-2.5 font-pixel text-xs text-[#F5EEDC] focus:outline-none focus:border-[#2EF2FF]"
+                  className="w-full min-w-0 forge-input px-3 py-2.5 font-pixel text-xs"
                 />
               </div>
 
               <div>
-                <div className="font-pixel text-[10px] text-[#2EF2FF] mb-2">
-                  SCEGLI PERSONAGGIO 8-BIT
+                <div className="font-pixel text-[10px] text-[#F0B94B] mb-2">
+                  SCEGLI PERSONAGGIO 16-BIT
                 </div>
                 <div className="grid grid-cols-4 gap-2">
                   {CHARACTER_PRESETS.map((preset, idx) => {
@@ -202,10 +205,8 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                         onClick={() => onChangeProfile(playerName, preset.id)}
                         aria-label={`Seleziona ${preset.name}`}
                         aria-pressed={selected}
-                        className={`p-1.5 border-2 flex flex-col items-center gap-1 transition-transform ${
-                          selected
-                            ? 'bg-[#3A165C] border-[#FFD23F] -translate-y-0.5'
-                            : 'bg-[#150722] border-[#421A66] hover:border-[#F5EEDC]/70'
+                        className={`p-1.5 flex flex-col items-center gap-1 cursor-pointer ${
+                          selected ? 'forge-tile-active -translate-y-0.5' : 'forge-tile'
                         }`}
                       >
                         <img
@@ -213,7 +214,11 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                           alt={preset.name}
                           className="w-10 h-11 object-contain pixel-art"
                         />
-                        <span className="font-pixel text-[8px] text-[#F5EEDC] truncate max-w-full">
+                        <span
+                          className={`font-pixel text-[8px] truncate max-w-full ${
+                            selected ? 'text-[#FFD23F]' : 'text-[#F5EEDC]'
+                          }`}
+                        >
                           {preset.name}
                         </span>
                       </button>
@@ -229,18 +234,15 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 type="button"
                 data-testid="create-online-room-btn"
                 onClick={onCreateRoom}
-                className="w-full pixel-btn bg-[#39FF88] hover:bg-[#5EFFA1] text-[#14061F] font-pixel text-xs sm:text-sm py-3.5 px-4 flex items-center justify-center gap-2"
+                className="w-full forge-btn forge-btn-gold font-pixel text-xs sm:text-sm py-3.5 px-4 flex items-center justify-center gap-2 whitespace-nowrap"
               >
                 <Users className="w-4 h-4 shrink-0" /> CREA STANZA (HOST)
               </button>
 
-              <form
-                onSubmit={handleJoinSubmit}
-                className="bg-[#150722] border-2 border-[#421A66] p-3 space-y-2.5"
-              >
+              <form onSubmit={handleJoinSubmit} className="forge-well p-3.5 space-y-2.5">
                 <label
                   htmlFor="join-code-input"
-                  className="block font-pixel text-[9px] text-[#FFD23F]"
+                  className="block font-pixel text-[9px] text-[#F0B94B]"
                 >
                   ENTRA COME CLIENT (CODICE 4 CARATTERI)
                 </label>
@@ -255,49 +257,49 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                       setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
                     }
                     placeholder="ABCD"
-                    className="flex-1 min-w-0 w-full bg-[#12051D] border-2 border-[#F5EEDC] px-3 py-2 font-pixel text-sm tracking-widest text-[#FFD23F] uppercase focus:outline-none focus:border-[#2EF2FF]"
+                    className="flex-1 min-w-0 w-full forge-input px-3 py-2 font-pixel text-sm tracking-widest text-[#FFD23F] uppercase"
                   />
                   <button
                     type="submit"
                     data-testid="join-code-submit"
                     disabled={joinCode.trim().length !== 4 || role === 'client'}
-                    className="pixel-btn bg-[#6B2CFF] hover:bg-[#7F47FF] disabled:opacity-45 text-[#F5EEDC] font-pixel text-[10px] px-4 py-2 shrink-0 whitespace-nowrap"
+                    className="forge-btn forge-btn-fire disabled:opacity-45 font-pixel text-[10px] px-4 py-2 shrink-0 whitespace-nowrap"
                   >
                     ENTRA
                   </button>
                 </div>
               </form>
 
-              <div className="bg-[#150722] border-2 border-[#421A66] p-3 space-y-2">
-                <div className="font-pixel text-[9px] text-[#2EF2FF] flex items-center gap-1.5">
-                  <Radio className="w-3.5 h-3.5 text-[#39FF88]" /> MODALITÀ HOST-SERVER P2P
+              <div className="forge-well p-3.5 space-y-2">
+                <div className="font-pixel text-[9px] text-[#FFD23F] flex items-center gap-1.5">
+                  <Radio className="w-3.5 h-3.5 text-[#49E88C]" /> MODALITÀ HOST-SERVER P2P
                 </div>
-                <p className="text-xs text-[#F5EEDC]/80 leading-relaxed">
-                  <strong>1. Host:</strong> crea la stanza e diventa subito il server della partita
-                  direttamente dal browser.
+                <p className="text-xs text-[#D6C7B5] leading-relaxed">
+                  <strong className="text-[#F5EEDC]">1. Host:</strong> crea la stanza e diventa
+                  subito il server della partita direttamente dal browser.
                 </p>
-                <p className="text-xs text-[#F5EEDC]/80 leading-relaxed">
-                  <strong>2. Client:</strong> inserisci il codice a 4 lettere oppure apri il link
-                  condiviso dall&apos;Host per unirti in tempo reale.
+                <p className="text-xs text-[#D6C7B5] leading-relaxed">
+                  <strong className="text-[#F5EEDC]">2. Client:</strong> inserisci il codice a 4
+                  lettere oppure apri il link condiviso dall&apos;Host per unirti in tempo reale.
                 </p>
               </div>
             </div>
           </div>
         ) : (
           /* ================= VISTA 2: DENTRO LA STANZA ONLINE ================= */
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             {/* Barra Codice Stanza & Stato Host/Client */}
-            <div className="bg-[#150722] border-2 border-[#2EF2FF] px-3 py-2 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="forge-panel-ember px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="font-pixel text-[9px] flex items-center gap-1.5">
                   <Radio
                     className={`w-3.5 h-3.5 ${
-                      connectionStatus === 'connected' ? 'text-[#39FF88]' : 'text-[#FFD23F]'
+                      connectionStatus === 'connected' ? 'text-[#49E88C]' : 'text-[#FFD23F]'
                     }`}
                   />
                   <span
                     className={
-                      connectionStatus === 'connected' ? 'text-[#39FF88]' : 'text-[#FFD23F]'
+                      connectionStatus === 'connected' ? 'text-[#49E88C]' : 'text-[#FFD23F]'
                     }
                   >
                     {isHost
@@ -309,7 +311,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 </div>
                 <div
                   data-testid="online-room-code"
-                  className="font-pixel text-lg sm:text-xl text-[#FFD23F] tracking-[0.22em]"
+                  className="font-pixel text-lg sm:text-xl text-[#FFD23F] tracking-[0.22em] forge-title-glow"
                 >
                   {room.roomCode}
                 </div>
@@ -319,26 +321,26 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyCode}
-                  className="pixel-btn bg-[#2C1244] hover:bg-[#3F1A61] text-[#F5EEDC] font-pixel text-[9px] px-2.5 py-1.5 flex items-center gap-1.5"
+                  className="forge-btn forge-btn-iron font-pixel text-[9px] px-2.5 py-1.5 flex items-center gap-1.5 whitespace-nowrap"
                 >
                   {copiedCode ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-[#39FF88]" /> COPIATO
+                      <Check className="w-3.5 h-3.5 text-[#49E88C]" /> COPIATO
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5 text-[#2EF2FF]" /> COPIA CODICE
+                      <Copy className="w-3.5 h-3.5 text-[#F0B94B]" /> COPIA CODICE
                     </>
                   )}
                 </button>
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  className="pixel-btn bg-[#2C1244] hover:bg-[#3F1A61] text-[#F5EEDC] font-pixel text-[9px] px-2.5 py-1.5 flex items-center gap-1.5"
+                  className="forge-btn forge-btn-iron font-pixel text-[9px] px-2.5 py-1.5 flex items-center gap-1.5 whitespace-nowrap"
                 >
                   {copiedLink ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-[#39FF88]" /> LINK COPIATO
+                      <Check className="w-3.5 h-3.5 text-[#49E88C]" /> LINK COPIATO
                     </>
                   ) : (
                     <>
@@ -353,11 +355,11 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               {/* Colonna 1: Elenco Giocatori Connessi */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-pixel text-[10px] text-[#2EF2FF]">
+                  <span className="font-pixel text-[10px] text-[#F0B94B]">
                     GIOCATORI ({room.members.length}/{room.config.playerCount})
                   </span>
                   {room.config.playerCount > room.members.length && (
-                    <span className="text-xs text-[#F5EEDC]/70">
+                    <span className="text-xs text-[#C8B8A4]">
                       +{room.config.playerCount - room.members.length} Bot
                     </span>
                   )}
@@ -365,17 +367,15 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
 
                 <div
                   data-testid="online-members-list"
-                  className="space-y-1.5 bg-[#150722] border-2 border-[#421A66] p-2 max-h-52 overflow-y-auto"
+                  className="space-y-1.5 forge-well p-2 max-h-52 overflow-y-auto"
                 >
                   {room.members.map((m) => {
                     const isMe = m.clientId === clientId;
                     return (
                       <div
                         key={m.clientId}
-                        className={`flex items-center justify-between gap-2 px-2 py-1.5 border-2 ${
-                          isMe
-                            ? 'bg-[#2C1244] border-[#2EF2FF]'
-                            : 'bg-[#1D0A2E] border-[#421A66]'
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 ${
+                          isMe ? 'forge-tile-active' : 'forge-tile'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
@@ -391,20 +391,18 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                                 {m.name}
                               </span>
                               {isMe && (
-                                <span className="font-pixel text-[8px] text-[#2EF2FF]">(TU)</span>
+                                <span className="font-pixel text-[8px] text-[#FFD23F]">(TU)</span>
                               )}
                             </div>
-                            <div className="text-[11px] text-[#F5EEDC]/65">
+                            <div className="text-[11px] text-[#C8B8A4]">
                               {m.isHost ? 'Host (Server)' : 'Client connesso'}
                             </div>
                           </div>
                         </div>
 
                         <span
-                          className={`font-pixel text-[8px] px-2 py-1 border shrink-0 ${
-                            m.isReady || m.isHost
-                              ? 'bg-[#143D29] border-[#39FF88] text-[#39FF88]'
-                              : 'bg-[#2A1438] border-[#6B2CFF] text-[#F5EEDC]/75'
+                          className={`font-pixel text-[8px] shrink-0 ${
+                            m.isReady || m.isHost ? 'text-[#49E88C]' : 'text-[#C8B8A4]'
                           }`}
                         >
                           {m.isHost ? 'HOST' : m.isReady ? 'PRONTO' : 'ATTESA'}
@@ -416,7 +414,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
 
                 {/* Selezione rapida personaggio in stanza */}
                 <div>
-                  <div className="font-pixel text-[9px] text-[#F5EEDC]/75 mb-1">
+                  <div className="font-pixel text-[9px] text-[#C8B8A4] mb-1.5">
                     CAMBIA PERSONAGGIO
                   </div>
                   <div className="grid grid-cols-8 gap-1">
@@ -426,10 +424,8 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                         type="button"
                         onClick={() => onChangeProfile(playerName, preset.id)}
                         title={preset.name}
-                        className={`p-1 border-2 flex items-center justify-center ${
-                          playerPresetId === preset.id
-                            ? 'bg-[#3A165C] border-[#FFD23F]'
-                            : 'bg-[#150722] border-[#421A66] hover:border-[#F5EEDC]/60'
+                        className={`p-1 flex items-center justify-center cursor-pointer ${
+                          playerPresetId === preset.id ? 'forge-tile-active' : 'forge-tile'
                         }`}
                       >
                         <img
@@ -449,9 +445,9 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   {isHost ? 'IMPOSTAZIONI STANZA (HOST)' : 'REGOLE SCELTE DALL’HOST'}
                 </div>
 
-                <div className="bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 space-y-1.5">
+                <div className="forge-well px-3 py-2 space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <span className="font-pixel text-[9px] text-[#2EF2FF]">POSTI TOTALI ARENA</span>
+                    <span className="font-pixel text-[9px] text-[#F0B94B]">POSTI TOTALI ARENA</span>
                     <span className="font-pixel text-xs text-[#FFD23F] tabular-nums">
                       {room.config.playerCount}
                     </span>
@@ -463,15 +459,15 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                       max={GAME_CONFIG.match.maxPlayers}
                       value={room.config.playerCount}
                       onChange={(e) => onUpdateConfig({ playerCount: Number(e.target.value) })}
-                      className="w-full accent-[#FF5A1F] cursor-pointer"
+                      className="w-full accent-[#E8551B] cursor-pointer"
                     />
                   )}
                 </div>
 
-                <div className="bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 space-y-1.5">
+                <div className="forge-well px-3 py-2 space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <span className="font-pixel text-[9px] text-[#2EF2FF]">VITE INIZIALI</span>
-                    <span className="font-pixel text-xs text-[#FF5A1F] tabular-nums">
+                    <span className="font-pixel text-[9px] text-[#F0B94B]">VITE INIZIALI</span>
+                    <span className="font-pixel text-xs text-[#FF7A29] tabular-nums">
                       {room.config.lives}
                     </span>
                   </div>
@@ -482,10 +478,10 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                           key={n}
                           type="button"
                           onClick={() => onUpdateConfig({ lives: n })}
-                          className={`py-1 font-pixel text-[10px] border-2 ${
+                          className={`forge-btn py-1 font-pixel text-[10px] tabular-nums ${
                             room.config.lives === n
-                              ? 'bg-[#FF5A1F] border-[#F5EEDC] text-[#F5EEDC]'
-                              : 'bg-[#1D0A2E] border-[#421A66] text-[#F5EEDC]/75'
+                              ? 'forge-btn-fire'
+                              : 'forge-btn-iron text-[#D6C7B5]'
                           }`}
                         >
                           {n}
@@ -495,9 +491,9 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   )}
                 </div>
 
-                <div className="bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 space-y-1.5">
+                <div className="forge-well px-3 py-2 space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <span className="font-pixel text-[9px] text-[#2EF2FF]">LIVELLO BOT</span>
+                    <span className="font-pixel text-[9px] text-[#F0B94B]">LIVELLO BOT</span>
                     {!isHost && (
                       <span className="font-pixel text-[10px] text-[#F5EEDC] uppercase">
                         {difficulties.find((d) => d.value === room.config.botDifficulty)?.label}
@@ -511,10 +507,10 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                           key={d.value}
                           type="button"
                           onClick={() => onUpdateConfig({ botDifficulty: d.value })}
-                          className={`py-1 px-2 font-pixel text-[9px] border-2 ${
+                          className={`forge-btn py-1 px-2 font-pixel text-[9px] whitespace-nowrap ${
                             room.config.botDifficulty === d.value
-                              ? 'bg-[#6B2CFF] border-[#F5EEDC] text-[#F5EEDC]'
-                              : 'bg-[#1D0A2E] border-[#421A66] text-[#F5EEDC]/75'
+                              ? 'forge-btn-gold'
+                              : 'forge-btn-iron text-[#D6C7B5]'
                           }`}
                         >
                           {d.label}
@@ -525,24 +521,24 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="flex items-center justify-between bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 cursor-pointer">
+                  <label className="flex items-center justify-between forge-well px-3 py-2 cursor-pointer">
                     <span className="font-pixel text-[9px] text-[#F5EEDC]">CAOS</span>
                     <input
                       type="checkbox"
                       disabled={!isHost}
                       checked={room.config.chaosMode}
                       onChange={(e) => onUpdateConfig({ chaosMode: e.target.checked })}
-                      className="w-4 h-4 accent-[#FF5A1F]"
+                      className="w-4 h-4 accent-[#E8551B]"
                     />
                   </label>
-                  <label className="flex items-center justify-between bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 cursor-pointer">
+                  <label className="flex items-center justify-between forge-well px-3 py-2 cursor-pointer">
                     <span className="font-pixel text-[9px] text-[#F5EEDC]">DIAVOLETTI</span>
                     <input
                       type="checkbox"
                       disabled={!isHost}
                       checked={room.config.devilsEnabled}
                       onChange={(e) => onUpdateConfig({ devilsEnabled: e.target.checked })}
-                      className="w-4 h-4 accent-[#FF5A1F]"
+                      className="w-4 h-4 accent-[#E8551B]"
                     />
                   </label>
                 </div>
@@ -550,13 +546,13 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
             </div>
 
             {/* Azioni in basso */}
-            <div className="pt-3 border-t-2 border-[#421A66] flex flex-wrap items-center justify-between gap-3">
+            <div className="pt-3 border-t-2 forge-divider flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={onLeaveRoom}
-                className="pixel-btn bg-[#2C1244] hover:bg-[#411B64] text-[#F5EEDC] font-pixel text-[10px] px-4 py-2.5 flex items-center gap-2"
+                className="forge-btn forge-btn-iron font-pixel text-[10px] px-4 py-2.5 flex items-center gap-2 whitespace-nowrap"
               >
-                <LogOut className="w-4 h-4" /> ESCI DALLA STANZA
+                <LogOut className="w-4 h-4 shrink-0" /> ESCI DALLA STANZA
               </button>
 
               {isHost ? (
@@ -564,23 +560,21 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   type="button"
                   data-testid="start-online-match-btn"
                   onClick={onStartMatch}
-                  className="pixel-btn bg-[#FF5A1F] hover:bg-[#FF733F] text-[#F5EEDC] font-pixel text-xs sm:text-sm px-6 py-2.5 flex items-center gap-2"
+                  className="forge-btn forge-btn-fire font-pixel text-xs sm:text-sm px-6 py-2.5 flex items-center gap-2 whitespace-nowrap"
                 >
-                  <Play className="w-4 h-4" /> AVVIA PARTITA ONLINE
+                  <Play className="w-4 h-4 shrink-0" /> AVVIA PARTITA ONLINE
                 </button>
               ) : (
                 <div className="flex items-center gap-3">
-                  <span className="text-xs text-[#F5EEDC]/75 hidden sm:inline">
+                  <span className="text-xs text-[#C8B8A4] hidden sm:inline">
                     In attesa dell&apos;Host...
                   </span>
                   <button
                     type="button"
                     data-testid="toggle-ready-btn"
                     onClick={() => onToggleReady(!myMember?.isReady)}
-                    className={`pixel-btn font-pixel text-xs px-5 py-2.5 ${
-                      myMember?.isReady
-                        ? 'bg-[#39FF88] text-[#14061F]'
-                        : 'bg-[#6B2CFF] hover:bg-[#7F47FF] text-[#F5EEDC]'
+                    className={`forge-btn font-pixel text-xs px-5 py-2.5 whitespace-nowrap ${
+                      myMember?.isReady ? 'forge-btn-emerald' : 'forge-btn-gold'
                     }`}
                   >
                     {myMember?.isReady ? 'PRONTO!' : 'SEGNA PRONTO'}

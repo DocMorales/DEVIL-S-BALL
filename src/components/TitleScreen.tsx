@@ -294,7 +294,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       e.currentTarget.blur();
                       onQuickStart();
                     }}
-                    className="pixel-btn cursor-pointer bg-[#FF5A1F] hover:bg-[#FF733F] text-[#F5EEDC] font-pixel text-xs sm:text-sm px-6 py-3.5 tracking-wide whitespace-nowrap"
+                    className="forge-btn forge-btn-fire font-pixel text-xs sm:text-sm px-6 py-3.5 tracking-wide whitespace-nowrap"
                   >
                     GIOCA CONTRO I BOT
                   </button>
@@ -306,7 +306,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       e.currentTarget.blur();
                       onOpenOnline();
                     }}
-                    className="pixel-btn cursor-pointer bg-[#F5A623] hover:bg-[#FFC04D] text-[#14061F] font-pixel text-xs sm:text-sm px-6 py-3.5 tracking-wide whitespace-nowrap flex items-center gap-2"
+                    className="forge-btn forge-btn-gold font-pixel text-xs sm:text-sm px-6 py-3.5 tracking-wide whitespace-nowrap flex items-center gap-2"
                   >
                     <Globe className="w-4 h-4" /> GIOCA ONLINE
                   </button>
@@ -319,7 +319,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       e.currentTarget.blur();
                       onOpenLobby();
                     }}
-                    className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
+                    className="forge-btn forge-btn-iron font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
                   >
                     LOBBY
                   </button>
@@ -330,7 +330,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       e.currentTarget.blur();
                       onOpenSettings();
                     }}
-                    className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
+                    className="forge-btn forge-btn-iron font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
                   >
                     IMPOSTAZIONI
                   </button>
@@ -341,7 +341,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       e.currentTarget.blur();
                       onOpenCredits();
                     }}
-                    className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
+                    className="forge-btn forge-btn-iron font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
                   >
                     CREDITI
                   </button>

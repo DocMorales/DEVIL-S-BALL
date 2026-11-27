@@ -24,6 +24,13 @@ import {
   selectSpriteAngleFromVector,
 } from './assetLoader';
 import { getSpriteBank } from './pixelSprites';
+import {
+  buildLightningPolyline,
+  evaluateLightningState,
+  LAVA_FLOW_STREAMS,
+  samplePolyline,
+  VOLCANIC_LIGHTNING_BOLTS,
+} from './volcanicFx';
 
 const MAX_PARTICLES = 240;
 
@@ -881,6 +888,272 @@ export class ArenaRenderer {
         );
       }
     }
+
+    // Colate di lava animate (pendii vulcanici, cascata destra, crepe, bolle e fiamme 16-bit)
+    this.drawAnimatedLavaFlows(ctx, drawX, drawY, imgScale, state);
+
+    // Fulmini vulcanici biforcuti sopra i crateri con lampo sulle nuvole di cenere
+    this.drawVolcanicLightning(ctx, drawX, drawY, imgScale, state);
+
+    ctx.restore();
+  }
+
+  /**
+   * Anima le colate di lava sui pendii dei 4 vulcani, la cascata di magma sulla destra,
+   * le crepe incandescenti attorno all'arena, le bolle nelle pozze laviche e le lingue di fuoco.
+   */
+  private drawAnimatedLavaFlows(
+    ctx: CanvasRenderingContext2D,
+    drawX: number,
+    drawY: number,
+    imgScale: number,
+    state: RenderState
+  ): void {
+    if (state.settings.reduceEffects) return;
+
+    const t = state.timeSec;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+
+    for (let sIdx = 0; sIdx < LAVA_FLOW_STREAMS.length; sIdx++) {
+      const stream = LAVA_FLOW_STREAMS[sIdx];
+      const pulseWave = 0.5 + 0.5 * Math.sin(t * 3.4 + sIdx * 1.3);
+
+      // Bagliore caldo continuo lungo il canale della colata
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'square';
+      ctx.lineJoin = 'miter';
+      ctx.beginPath();
+      for (let i = 0; i < stream.points.length; i++) {
+        const px = drawX + stream.points[i].x * imgScale;
+        const py = drawY + stream.points[i].y * imgScale;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle =
+        stream.kind === 'waterfall'
+          ? `rgba(255, 118, 28, ${0.34 + pulseWave * 0.16})`
+          : `rgba(255, 92, 24, ${0.22 + pulseWave * 0.18})`;
+      ctx.lineWidth = Math.max(2, stream.width * imgScale * 1.25);
+      ctx.stroke();
+      ctx.restore();
+
+      // Lingue e perle di magma incandescente che scorrono verso il basso
+      for (let p = 0; p < stream.pulseCount; p++) {
+        const prog = (t * stream.speed + stream.phaseOffset + p / stream.pulseCount) % 1;
+        const pt = samplePolyline(stream.points, prog);
+        const sx = drawX + pt.x * imgScale;
+        const sy = drawY + pt.y * imgScale;
+
+        // Sfumatura morbida in ingresso/uscita dal canale
+        const edgeFade = Math.min(1, prog * 5) * Math.min(1, (1 - prog) * 4.5);
+        if (edgeFade <= 0.05) continue;
+
+        if (stream.kind === 'waterfall') {
+          // Cascata di magma sulla scogliera destra: striature verticali pixel-art in caduta rapida
+          const laneShift = ((p % 3) - 1) * 4.2 * imgScale;
+          const dropW = Math.max(3, Math.round(4.5 * imgScale));
+          const dropH = Math.max(7, Math.round((10 + (p % 2) * 5) * imgScale));
+          ctx.globalAlpha = 0.88 * edgeFade;
+          ctx.fillStyle = '#FF7A1F';
+          ctx.fillRect(Math.round(sx + laneShift - dropW * 0.5), Math.round(sy - dropH * 0.5), dropW + 2, dropH + 2);
+          ctx.fillStyle = '#FFD23F';
+          ctx.fillRect(Math.round(sx + laneShift - dropW * 0.35), Math.round(sy - dropH * 0.4), dropW, Math.max(4, dropH - 2));
+          ctx.fillStyle = '#FFF7C4';
+          ctx.fillRect(Math.round(sx + laneShift - 1), Math.round(sy - dropH * 0.25), Math.max(2, dropW - 2), Math.max(3, Math.round(dropH * 0.45)));
+        } else {
+          // Colata sui pendii vulcanici o crepe laviche a terra
+          const bead = Math.max(3, Math.round(stream.width * imgScale * 0.72));
+          const tailX = sx - pt.tx * bead * 1.4;
+          const tailY = sy - pt.ty * bead * 1.4;
+
+          ctx.globalAlpha = 0.72 * edgeFade;
+          ctx.fillStyle = '#FF6A1A';
+          ctx.fillRect(Math.round(tailX - bead * 0.5), Math.round(tailY - bead * 0.5), bead, bead);
+
+          ctx.globalAlpha = 0.92 * edgeFade;
+          ctx.fillStyle = '#FFD23F';
+          ctx.fillRect(Math.round(sx - bead * 0.5), Math.round(sy - bead * 0.5), bead, bead);
+
+          const core = Math.max(2, Math.round(bead * 0.52));
+          ctx.fillStyle = '#FFF6C8';
+          ctx.fillRect(Math.round(sx - core * 0.5), Math.round(sy - core * 0.5), core, core);
+        }
+      }
+    }
+
+    // Spruzzi e schiuma lavica alla base della cascata destra (1241, 334)
+    const splashX = drawX + 1241 * imgScale;
+    const splashY = drawY + 334 * imgScale;
+    for (let i = 0; i < 4; i++) {
+      const sp = (t * 2.1 + i * 0.25) % 1;
+      const spreadX = Math.sin(i * 2.4 + Math.floor(t * 2.1 + i * 0.25) * 1.7) * 14 * imgScale * sp;
+      const riseY = -Math.sin(sp * Math.PI) * 16 * imgScale;
+      const alpha = (1 - sp) * 0.95;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = i % 2 === 0 ? '#FFF4B8' : '#FFD23F';
+      ctx.fillRect(Math.round(splashX + spreadX), Math.round(splashY + riseY), 3, 3);
+    }
+
+    // Bolle di magma e scintille che scoppiano nelle 5 pozze di lava attorno all'arena
+    for (let i = 0; i < ARENA_IMAGE_GEOMETRY.lavaPools.length; i++) {
+      const lp = ARENA_IMAGE_GEOMETRY.lavaPools[i];
+      const cx = drawX + lp.x * imgScale;
+      const cy = drawY + lp.y * imgScale;
+
+      for (let b = 0; b < 2; b++) {
+        const cycle = (t * (0.95 + b * 0.35) + i * 0.37 + b * 0.52) % 1;
+        const bx = cx + Math.sin(i * 3.1 + b * 2.2) * lp.r * imgScale * 0.26;
+        const by = cy + Math.cos(i * 2.3 + b * 1.9) * lp.r * imgScale * 0.14;
+        if (cycle < 0.72) {
+          const grow = cycle / 0.72;
+          const r = Math.max(2, Math.round((2 + grow * 4.5) * imgScale));
+          ctx.globalAlpha = 0.85 * (1 - grow * 0.35);
+          ctx.fillStyle = '#FF9C24';
+          ctx.fillRect(Math.round(bx - r), Math.round(by - r * 0.6), r * 2, Math.max(2, Math.round(r * 1.2)));
+          ctx.fillStyle = '#FFF3B0';
+          ctx.fillRect(Math.round(bx - r * 0.5), Math.round(by - r * 0.4), Math.max(2, r), Math.max(2, Math.round(r * 0.6)));
+        } else {
+          // Scoppio della bolla con 2 micro-scintille pixel-art
+          const pop = (cycle - 0.72) / 0.28;
+          ctx.globalAlpha = 1 - pop;
+          ctx.fillStyle = '#FFF7C4';
+          ctx.fillRect(Math.round(bx - pop * 8), Math.round(by - pop * 11), 2, 2);
+          ctx.fillRect(Math.round(bx + pop * 7), Math.round(by - pop * 9), 2, 2);
+        }
+      }
+    }
+
+    // Lingue di fuoco pixel-art vive sui 4 crateri vulcanici e sulle 4 torce dell'arena
+    for (let i = 0; i < ARENA_IMAGE_GEOMETRY.volcanoCraters.length; i++) {
+      const vc = ARENA_IMAGE_GEOMETRY.volcanoCraters[i];
+      const fx = drawX + vc.x * imgScale;
+      const fy = drawY + vc.y * imgScale;
+      for (let f = 0; f < 3; f++) {
+        const phase = (t * (2.6 + f * 0.6) + i * 0.7 + f * 0.33) % 1;
+        const ox = Math.sin(t * 7.5 + i * 2 + f * 3) * 8 * imgScale;
+        const oy = -phase * 22 * imgScale;
+        const sz = Math.max(2, Math.round((5 - phase * 3.5) * imgScale));
+        ctx.globalAlpha = (1 - phase) * 0.88;
+        ctx.fillStyle = phase < 0.4 ? '#FFF3B0' : phase < 0.72 ? '#FFD23F' : '#FF5A1F';
+        ctx.fillRect(Math.round(fx + ox - sz * 0.5), Math.round(fy + oy - sz * 0.5), sz, sz);
+      }
+    }
+
+    for (let i = 0; i < ARENA_IMAGE_GEOMETRY.torches.length; i++) {
+      const tc = ARENA_IMAGE_GEOMETRY.torches[i];
+      const fx = drawX + tc.x * imgScale;
+      const fy = drawY + tc.y * imgScale - 6 * imgScale;
+      for (let f = 0; f < 2; f++) {
+        const phase = (t * (3.8 + f * 1.1) + i * 0.55 + f * 0.47) % 1;
+        const ox = Math.sin(t * 11 + i * 1.9 + f * 2.5) * 4.5 * imgScale;
+        const oy = -phase * 16 * imgScale;
+        const sz = Math.max(2, Math.round((4.2 - phase * 2.6) * imgScale));
+        ctx.globalAlpha = (1 - phase) * 0.92;
+        ctx.fillStyle = phase < 0.45 ? '#FFF5C0' : '#FF8A1F';
+        ctx.fillRect(Math.round(fx + ox - sz * 0.5), Math.round(fy + oy - sz * 0.5), sz, sz);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Anima i fulmini vulcanici biforcuti sopra i crateri con breve illuminazione
+   * atmosferica delle nubi di cenere.
+   */
+  private drawVolcanicLightning(
+    ctx: CanvasRenderingContext2D,
+    drawX: number,
+    drawY: number,
+    imgScale: number,
+    state: RenderState
+  ): void {
+    if (state.settings.reduceEffects) return;
+
+    const t = state.timeSec;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+
+    for (let i = 0; i < VOLCANIC_LIGHTNING_BOLTS.length; i++) {
+      const bolt = VOLCANIC_LIGHTNING_BOLTS[i];
+      const strike = evaluateLightningState(t, bolt);
+      if (!strike.active) continue;
+
+      const { main, branch } = buildLightningPolyline(bolt, strike.strikeSeed);
+
+      // 1. Lampo soffuso nelle nuvole vulcaniche dietro il fulmine
+      if (this.purpleGlowSprite) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const mid = main[Math.floor(main.length * 0.45)];
+        const mx = drawX + mid.x * imgScale;
+        const my = drawY + mid.y * imgScale;
+        const flashR = 140 * imgScale;
+        ctx.globalAlpha = strike.skyFlashAlpha;
+        ctx.drawImage(
+          this.purpleGlowSprite,
+          Math.round(mx - flashR),
+          Math.round(my - flashR * 0.75),
+          Math.round(flashR * 2),
+          Math.round(flashR * 1.5)
+        );
+        if (this.goldGlowSprite) {
+          ctx.globalAlpha = strike.skyFlashAlpha * 0.65;
+          ctx.drawImage(
+            this.goldGlowSprite,
+            Math.round(mx - flashR * 0.6),
+            Math.round(my - flashR * 0.5),
+            Math.round(flashR * 1.2),
+            Math.round(flashR)
+          );
+        }
+        ctx.restore();
+      }
+
+      // 2. Scarica elettrica 16-bit a 3 livelli (alone viola-oro -> corpo luminoso -> nucleo bianco)
+      const strokePath = (pts: ReadonlyArray<{ x: number; y: number }>, widthScale: number) => {
+        if (pts.length < 2) return;
+        ctx.beginPath();
+        for (let k = 0; k < pts.length; k++) {
+          const px = Math.round(drawX + pts[k].x * imgScale);
+          const py = Math.round(drawY + pts[k].y * imgScale);
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.lineCap = 'square';
+        ctx.lineJoin = 'miter';
+
+        ctx.strokeStyle = `rgba(216, 152, 255, ${0.48 * strike.intensity})`;
+        ctx.lineWidth = Math.max(3, 6.8 * widthScale * imgScale);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 224, 248, ${0.86 * strike.intensity})`;
+        ctx.lineWidth = Math.max(2, 3.2 * widthScale * imgScale);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 253, 240, ${0.98 * strike.intensity})`;
+        ctx.lineWidth = Math.max(1.2, 1.6 * widthScale * imgScale);
+        ctx.stroke();
+      };
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      strokePath(main, 1.0);
+      strokePath(branch, 0.65);
+
+      // Scintilla d'impatto al punto finale vicino al cratere
+      const tip = main[main.length - 1];
+      const tx = Math.round(drawX + tip.x * imgScale);
+      const ty = Math.round(drawY + tip.y * imgScale);
+      const sparkR = Math.max(3, Math.round(5.5 * imgScale * strike.intensity));
+      ctx.fillStyle = `rgba(255, 252, 232, ${strike.intensity})`;
+      ctx.fillRect(tx - sparkR, ty - 1, sparkR * 2, 3);
+      ctx.fillRect(tx - 1, ty - sparkR, 3, sparkR * 2);
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 

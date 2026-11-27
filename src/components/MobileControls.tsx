@@ -15,10 +15,10 @@ interface MobileControlsProps {
 }
 
 /**
- * Controlli tattili dedicati per dispositivi touch (Passo 3):
+ * Controlli tattili dedicati per dispositivi touch in stile ferro forgiato 16-bit:
  * - Mostrati SOLO su dispositivi touch
  * - Multi-touch con pointerId separati per movimento, calcio, curva e mira sul campo
- * - Joystick virtuale o Croce a 4 frecce, opzione Mancino, 3 misure, opacità 60% a riposo, safe-area insets
+ * - Joystick virtuale o Croce a 4 frecce, opzione Mancino, 3 misure, safe-area insets
  */
 export const MobileControls: React.FC<MobileControlsProps> = ({
   moveStyle,
@@ -133,7 +133,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const movementCluster = (
     <div
       className={`pointer-events-auto select-none touch-none transition-opacity ${
-        joyActive || dpadActiveDir ? 'opacity-95' : 'opacity-60'
+        joyActive || dpadActiveDir ? 'opacity-95' : 'opacity-70'
       }`}
       data-testid="mobile-move-cluster"
     >
@@ -147,16 +147,16 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           onPointerUp={handleJoyUp}
           onPointerCancel={handleJoyUp}
           style={{ width: joySize, height: joySize }}
-          className="relative rounded-full bg-[#14061F]/80 border-2 border-[#F5EEDC] flex items-center justify-center shadow-[0_4px_0_#0A0310]"
+          className="relative rounded-full bg-[#19131D]/85 border-[3px] border-[#6B5D62] outline-2 outline-[#09060B] flex items-center justify-center shadow-[0_5px_0_#09060B,inset_0_2px_0_rgba(255,220,180,0.2)]"
         >
-          <div className="w-3/5 h-3/5 rounded-full border border-[#F5EEDC]/30 pointer-events-none" />
+          <div className="w-3/5 h-3/5 rounded-full border-2 border-[#8C4223]/60 pointer-events-none" />
           <div
             style={{
               width: Math.round(joySize * 0.42),
               height: Math.round(joySize * 0.42),
               transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
             }}
-            className="absolute rounded-full bg-[#2EF2FF] border-2 border-[#14061F] shadow-[0_3px_0_#0A0310] pointer-events-none"
+            className="absolute rounded-full bg-gradient-to-b from-[#F7CF54] via-[#DFA024] to-[#B37310] border-2 border-[#09060B] shadow-[0_3px_0_#09060B,inset_0_2px_0_rgba(255,255,220,0.6)] pointer-events-none"
           />
         </div>
       ) : (
@@ -170,8 +170,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             aria-label="Muovi su"
             {...bindDpadDir('up', { x: 0, y: -1 })}
             style={{ width: dpadBtnSize, height: dpadBtnSize }}
-            className={`pixel-btn flex items-center justify-center ${
-              dpadActiveDir === 'up' ? 'bg-[#2EF2FF] text-[#14061F]' : 'bg-[#1D0A2E] text-[#F5EEDC]'
+            className={`forge-btn flex items-center justify-center ${
+              dpadActiveDir === 'up' ? 'forge-btn-gold' : 'forge-btn-iron'
             }`}
           >
             <ArrowUp className="w-5 h-5" />
@@ -183,24 +183,20 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             aria-label="Muovi sinistra"
             {...bindDpadDir('left', { x: -1, y: 0 })}
             style={{ width: dpadBtnSize, height: dpadBtnSize }}
-            className={`pixel-btn flex items-center justify-center ${
-              dpadActiveDir === 'left'
-                ? 'bg-[#2EF2FF] text-[#14061F]'
-                : 'bg-[#1D0A2E] text-[#F5EEDC]'
+            className={`forge-btn flex items-center justify-center ${
+              dpadActiveDir === 'left' ? 'forge-btn-gold' : 'forge-btn-iron'
             }`}
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="bg-[#14061F]/70 border border-[#F5EEDC]/25" />
+          <div className="bg-[#140F17]/80 border border-[#54474D]" />
           <button
             type="button"
             aria-label="Muovi destra"
             {...bindDpadDir('right', { x: 1, y: 0 })}
             style={{ width: dpadBtnSize, height: dpadBtnSize }}
-            className={`pixel-btn flex items-center justify-center ${
-              dpadActiveDir === 'right'
-                ? 'bg-[#2EF2FF] text-[#14061F]'
-                : 'bg-[#1D0A2E] text-[#F5EEDC]'
+            className={`forge-btn flex items-center justify-center ${
+              dpadActiveDir === 'right' ? 'forge-btn-gold' : 'forge-btn-iron'
             }`}
           >
             <ArrowRight className="w-5 h-5" />
@@ -212,10 +208,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             aria-label="Muovi giù"
             {...bindDpadDir('down', { x: 0, y: 1 })}
             style={{ width: dpadBtnSize, height: dpadBtnSize }}
-            className={`pixel-btn flex items-center justify-center ${
-              dpadActiveDir === 'down'
-                ? 'bg-[#2EF2FF] text-[#14061F]'
-                : 'bg-[#1D0A2E] text-[#F5EEDC]'
+            className={`forge-btn flex items-center justify-center ${
+              dpadActiveDir === 'down' ? 'forge-btn-gold' : 'forge-btn-iron'
             }`}
           >
             <ArrowDown className="w-5 h-5" />
@@ -229,7 +223,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const actionCluster = (
     <div
       className={`pointer-events-auto select-none touch-none flex flex-col items-center gap-2.5 transition-opacity ${
-        kickPressed || activeCurve !== 'straight' ? 'opacity-95' : 'opacity-60'
+        kickPressed || activeCurve !== 'straight' ? 'opacity-95' : 'opacity-70'
       }`}
       data-testid="mobile-action-cluster"
     >
@@ -245,10 +239,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             onToggleCurve('left');
           }}
           style={{ width: curveSize, height: curveSize }}
-          className={`pixel-btn flex flex-col items-center justify-center gap-0.5 ${
-            activeCurve === 'left'
-              ? 'bg-[#6B2CFF] text-[#FFD23F] border-[#FFD23F]'
-              : 'bg-[#1D0A2E] text-[#F5EEDC]'
+          className={`forge-btn flex flex-col items-center justify-center gap-0.5 ${
+            activeCurve === 'left' ? 'forge-btn-gold' : 'forge-btn-iron'
           }`}
         >
           <RotateCcw className="w-5 h-5" />
@@ -265,10 +257,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             onToggleCurve('right');
           }}
           style={{ width: curveSize, height: curveSize }}
-          className={`pixel-btn flex flex-col items-center justify-center gap-0.5 ${
-            activeCurve === 'right'
-              ? 'bg-[#6B2CFF] text-[#FFD23F] border-[#FFD23F]'
-              : 'bg-[#1D0A2E] text-[#F5EEDC]'
+          className={`forge-btn flex flex-col items-center justify-center gap-0.5 ${
+            activeCurve === 'right' ? 'forge-btn-gold' : 'forge-btn-iron'
           }`}
         >
           <RotateCw className="w-5 h-5" />
@@ -276,7 +266,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         </button>
       </div>
 
-      {/* Pulsante CALCIO grande (>=72px) con icona scarpino/piede e vibrazione */}
+      {/* Pulsante CALCIO forgiato magma-arancione */}
       <button
         type="button"
         aria-label="Calcia palla"
@@ -295,21 +285,23 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           setKickPressed(false);
         }}
         style={{ width: kickSize, height: kickSize }}
-        className={`rounded-full border-[3px] border-[#F5EEDC] shadow-[0_5px_0_#0A0310] flex flex-col items-center justify-center gap-1 ${
-          kickPressed ? 'bg-[#FFD23F] text-[#14061F] scale-95' : 'bg-[#FF5A1F] text-[#F5EEDC]'
+        className={`rounded-full border-[3px] outline-2 outline-[#09060B] shadow-[0_5px_0_#09060B,inset_0_2px_0_rgba(255,240,200,0.4)] flex flex-col items-center justify-center gap-1 ${
+          kickPressed
+            ? 'bg-gradient-to-b from-[#FFE17A] to-[#D48D1A] border-[#FFF3C4] text-[#1B0F06] scale-95'
+            : 'bg-gradient-to-b from-[#EF6D2B] via-[#CF4716] to-[#A12C0C] border-[#F6A45C] text-[#FFF6E6]'
         }`}
       >
         <svg viewBox="0 0 28 28" className="w-8 h-8" aria-hidden="true">
           <path
             d="M6 7 L14 7 L15 14 L23 16 L24 21 L5 21 L5 13 Z"
             fill="currentColor"
-            stroke="#14061F"
+            stroke="#09060B"
             strokeWidth="2"
             strokeLinejoin="miter"
           />
-          <rect x="7" y="21" width="3" height="3" fill="#14061F" />
-          <rect x="13" y="21" width="3" height="3" fill="#14061F" />
-          <rect x="19" y="21" width="3" height="3" fill="#14061F" />
+          <rect x="7" y="21" width="3" height="3" fill="#09060B" />
+          <rect x="13" y="21" width="3" height="3" fill="#09060B" />
+          <rect x="19" y="21" width="3" height="3" fill="#09060B" />
         </svg>
         <span className="font-pixel text-[8px] leading-none">CALCIO</span>
       </button>
