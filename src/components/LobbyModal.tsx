@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, Check, RefreshCw, X } from 'lucide-react';
 import { CHARACTER_PRESETS, GAME_CONFIG, type BotDifficulty } from '../config/gameConfig';
 import { generateRoomCode } from '../game/networkSync';
 import type { LobbyConfig } from '../game/types';
+import { getGameAssets } from '../theme/assetLoader';
 import { getSpriteBank } from '../theme/pixelSprites';
 
 interface LobbyModalProps {
@@ -19,11 +20,17 @@ export const LobbyModal: React.FC<LobbyModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [assetVer, setAssetVer] = useState(0);
+
+  useEffect(() => {
+    return getGameAssets().subscribe(() => setAssetVer((v) => v + 1));
+  }, []);
 
   const portraits = useMemo(() => {
+    void assetVer;
     const bank = getSpriteBank();
     return CHARACTER_PRESETS.map((p) => bank.getPortraitDataUrl(p.id, 'idle0'));
-  }, []);
+  }, [assetVer]);
 
   const handleCopyCode = () => {
     if (navigator.clipboard) {

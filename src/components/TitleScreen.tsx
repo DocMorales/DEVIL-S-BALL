@@ -1,5 +1,7 @@
-import React, { useEffect } from 'react';
-import { Globe, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Globe } from 'lucide-react';
+import { getGameAssets, type UiAssetUrls } from '../theme/assetLoader';
+import { AudioSkullButton } from './AudioSkullButton';
 
 interface TitleScreenProps {
   muted: boolean;
@@ -12,6 +14,24 @@ interface TitleScreenProps {
   hasModalOpen: boolean;
 }
 
+const LOGO_SPARKS: ReadonlyArray<{
+  left: string;
+  top: string;
+  size: number;
+  color: string;
+  delay: string;
+  dur: string;
+}> = [
+  { left: '7%', top: '34%', size: 5, color: '#FFD23F', delay: '0s', dur: '1.6s' },
+  { left: '16%', top: '16%', size: 4, color: '#FF6A1F', delay: '0.45s', dur: '1.9s' },
+  { left: '29%', top: '12%', size: 5, color: '#FFD23F', delay: '0.9s', dur: '1.7s' },
+  { left: '48%', top: '8%', size: 4, color: '#FFF07C', delay: '0.25s', dur: '1.5s' },
+  { left: '68%', top: '12%', size: 5, color: '#FF6A1F', delay: '0.7s', dur: '1.85s' },
+  { left: '82%', top: '18%', size: 4, color: '#FFD23F', delay: '1.15s', dur: '1.65s' },
+  { left: '92%', top: '36%', size: 5, color: '#FF5A1F', delay: '0.35s', dur: '1.8s' },
+  { left: '4%', top: '60%', size: 4, color: '#FF5A1F', delay: '1.05s', dur: '1.75s' },
+];
+
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   muted,
   onQuickStart,
@@ -22,6 +42,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onToggleMute,
   hasModalOpen,
 }) => {
+  const [uiUrls, setUiUrls] = useState<UiAssetUrls | null>(() => getGameAssets().uiUrls);
+
+  useEffect(() => {
+    const assets = getGameAssets();
+    if (assets.uiUrls) {
+      setUiUrls(assets.uiUrls);
+    }
+    return assets.subscribe(() => {
+      if (assets.uiUrls) {
+        setUiUrls({ ...assets.uiUrls });
+      }
+    });
+  }, []);
+
   // Enter, Space o Gamepad (A / Start) avvia subito dalla schermata Titolo
   useEffect(() => {
     if (hasModalOpen) return;
@@ -71,169 +105,244 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <>
-      {/* Pulsante Volume ancorato fisso nell'angolo in alto a destra dello schermo */}
-      <div className="fixed top-3 right-3 sm:top-4 sm:right-4 z-20 pointer-events-auto">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleMute();
-          }}
-          aria-label={muted ? 'Attiva audio' : 'Disattiva audio'}
-          title="Muto [M]"
-          className="pixel-btn bg-[#241038] hover:bg-[#351752] text-[#F5EEDC] w-11 h-11 flex items-center justify-center cursor-pointer"
-        >
-          {muted ? (
-            <VolumeX className="w-5 h-5 text-[#FF5A1F]" />
-          ) : (
-            <Volume2 className="w-5 h-5 text-[#FFD23F]" />
-          )}
-        </button>
+      {/* Teschio Audio 16-bit ancorato fisso nell'angolo in alto a destra */}
+      <div className="fixed top-2.5 right-3 sm:top-3.5 sm:right-4 z-20 pointer-events-auto">
+        <AudioSkullButton
+          muted={muted}
+          onToggleMute={onToggleMute}
+          sizeClass="w-12 h-14 sm:w-14 sm:h-16"
+        />
       </div>
 
-      <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between px-4 py-3 sm:px-6 sm:py-4">
-        {/* Fascia superiore: Emblema SVG 8-bit centrato nello spazio negativo viola notte */}
+      <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between px-4 py-2 sm:px-6 sm:py-3">
+        {/* Fascia superiore: Logo 16-bit DEVIL'S BALL con galleggiamento continuo e scintille infuocate */}
         <div className="relative flex items-start justify-center w-full">
-          <svg
-            viewBox="0 0 640 144"
-            className="w-[300px] sm:w-[440px] md:w-[480px] h-auto drop-shadow-[0_6px_0_#0A0310]"
-            role="img"
-            aria-label="Devil's Ball"
-          >
-            {/* Corna 8-bit a gradini sopra l'emblema */}
-            <path
-              d="M118 42 L102 26 L102 10 L118 10 L118 20 L132 20 L132 32 L146 32 L146 42 Z"
-              fill="#FF5A1F"
-              stroke="#14061F"
-              strokeWidth="6"
-            />
-            <path
-              d="M522 42 L538 26 L538 10 L522 10 L522 20 L508 20 L508 32 L494 32 L494 42 Z"
-              fill="#FF5A1F"
-              stroke="#14061F"
-              strokeWidth="6"
-            />
-            <rect x="110" y="16" width="8" height="10" fill="#FFD23F" />
-            <rect x="522" y="16" width="8" height="10" fill="#FFD23F" />
+          <div className="relative logo-float select-none">
+            {LOGO_SPARKS.map((sp, idx) => (
+              <span
+                key={idx}
+                aria-hidden="true"
+                className="logo-spark"
+                style={
+                  {
+                    left: sp.left,
+                    top: sp.top,
+                    width: `${sp.size}px`,
+                    height: `${sp.size}px`,
+                    backgroundColor: sp.color,
+                    '--spark-delay': sp.delay,
+                    '--spark-dur': sp.dur,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
 
-            {/* Placca ottagonale pixelata in ossidiana e magma */}
-            <polygon
-              points="74,38 566,38 588,60 588,112 566,134 74,134 52,112 52,60"
-              fill="#190B26"
-              stroke="#F5EEDC"
-              strokeWidth="6"
-            />
-            <polygon
-              points="82,48 558,48 576,66 576,106 558,124 82,124 64,106 64,66"
-              fill="#26103A"
-              stroke="#D94B1A"
-              strokeWidth="4"
-            />
-
-            {/* Fiammelle pixelate laterali */}
-            <rect x="76" y="76" width="12" height="18" fill="#FF5A1F" />
-            <rect x="80" y="66" width="8" height="12" fill="#FFD23F" />
-            <rect x="552" y="76" width="12" height="18" fill="#FF5A1F" />
-            <rect x="552" y="66" width="8" height="12" fill="#FFD23F" />
-
-            <text
-              x="320"
-              y="101"
-              textAnchor="middle"
-              fill="#14061F"
-              stroke="#14061F"
-              strokeWidth="12"
-              style={{ fontFamily: '"Press Start 2P", monospace', fontSize: '42px', letterSpacing: '2px' }}
-              dy="5"
-            >
-              DEVIL&apos;S BALL
-            </text>
-            <text
-              x="320"
-              y="101"
-              textAnchor="middle"
-              fill="#FF5A1F"
-              stroke="#F5EEDC"
-              strokeWidth="2.5"
-              paintOrder="stroke fill"
-              style={{ fontFamily: '"Press Start 2P", monospace', fontSize: '42px', letterSpacing: '2px' }}
-            >
-              DEVIL&apos;S BALL
-            </text>
-
-            {/* Accento inferiore arancione/oro in linea col tema infernale */}
-            <rect x="176" y="125" width="288" height="6" fill="#FF5A1F" />
-            <rect x="224" y="125" width="192" height="3" fill="#FFD23F" />
-          </svg>
+            {uiUrls?.logo ? (
+              <img
+                src={uiUrls.logo}
+                alt="Devil's Ball - 16-Bit Battle Royale"
+                draggable={false}
+                className="w-[310px] sm:w-[420px] md:w-[465px] h-auto pixel-art drop-shadow-[0_6px_0_#0A0310]"
+              />
+            ) : (
+              <svg
+                viewBox="0 0 640 144"
+                className="w-[300px] sm:w-[440px] md:w-[480px] h-auto drop-shadow-[0_6px_0_#0A0310]"
+                role="img"
+                aria-label="Devil's Ball"
+              >
+                <polygon
+                  points="74,38 566,38 588,60 588,112 566,134 74,134 52,112 52,60"
+                  fill="#190B26"
+                  stroke="#F5EEDC"
+                  strokeWidth="6"
+                />
+                <text
+                  x="320"
+                  y="101"
+                  textAnchor="middle"
+                  fill="#FF5A1F"
+                  stroke="#F5EEDC"
+                  strokeWidth="2.5"
+                  paintOrder="stroke fill"
+                  style={{ fontFamily: '"Press Start 2P", monospace', fontSize: '42px' }}
+                >
+                  DEVIL&apos;S BALL
+                </text>
+              </svg>
+            )}
+          </div>
         </div>
 
-        {/* Zona inferiore: Pulsanti arcade 3D uniformati + riga controlli */}
-        <div className="flex flex-col items-center gap-3 pb-1">
-          <div className="flex flex-col items-center gap-3 pointer-events-auto">
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                data-start="true"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onQuickStart();
-                }}
-                className="pixel-btn cursor-pointer bg-[#FF5A1F] hover:bg-[#FF733F] text-[#F5EEDC] font-pixel text-xs sm:text-sm px-6 py-3.5 tracking-wide whitespace-nowrap"
-              >
-                GIOCA CONTRO I BOT
-              </button>
+        {/* Zona inferiore: 5 Pulsanti 3D Arcade 16-bit + riga controlli */}
+        <div className="flex flex-col items-center gap-2 pb-0.5">
+          <div className="flex flex-col items-center gap-2 pointer-events-auto">
+            {uiUrls ? (
+              <>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    data-start="true"
+                    aria-label="GIOCA CONTRO I BOT"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onQuickStart();
+                    }}
+                    className="arcade-img-btn select-none"
+                  >
+                    <img
+                      src={uiUrls.btnBot}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="h-12 sm:h-[58px] w-auto pixel-art"
+                    />
+                  </button>
 
-              <button
-                type="button"
-                data-testid="open-online-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenOnline();
-                }}
-                className="pixel-btn cursor-pointer bg-[#F5A623] hover:bg-[#FFC04D] text-[#14061F] font-pixel text-xs sm:text-sm px-6 py-3.5 tracking-wide whitespace-nowrap flex items-center gap-2"
-              >
-                <Globe className="w-4 h-4" /> GIOCA ONLINE
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    data-testid="open-online-btn"
+                    aria-label="GIOCA ONLINE"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenOnline();
+                    }}
+                    className="arcade-img-btn select-none"
+                  >
+                    <img
+                      src={uiUrls.btnOnline}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="h-12 sm:h-[58px] w-auto pixel-art"
+                    />
+                  </button>
+                </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenLobby();
-                }}
-                className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
-              >
-                LOBBY
-              </button>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+                  <button
+                    type="button"
+                    aria-label="LOBBY"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenLobby();
+                    }}
+                    className="arcade-img-btn select-none"
+                  >
+                    <img
+                      src={uiUrls.btnLobby}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="h-9 sm:h-[42px] w-auto pixel-art"
+                    />
+                  </button>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenSettings();
-                }}
-                className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
-              >
-                IMPOSTAZIONI
-              </button>
+                  <button
+                    type="button"
+                    aria-label="IMPOSTAZIONI"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenSettings();
+                    }}
+                    className="arcade-img-btn select-none"
+                  >
+                    <img
+                      src={uiUrls.btnSettings}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="h-9 sm:h-[42px] w-auto pixel-art"
+                    />
+                  </button>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenCredits();
-                }}
-                className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
-              >
-                CREDITI
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    aria-label="CREDITI"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenCredits();
+                    }}
+                    className="arcade-img-btn select-none"
+                  >
+                    <img
+                      src={uiUrls.btnCredits}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="h-9 sm:h-[42px] w-auto pixel-art"
+                    />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    data-start="true"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onQuickStart();
+                    }}
+                    className="pixel-btn cursor-pointer bg-[#FF5A1F] hover:bg-[#FF733F] text-[#F5EEDC] font-pixel text-xs sm:text-sm px-6 py-3.5 tracking-wide whitespace-nowrap"
+                  >
+                    GIOCA CONTRO I BOT
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="open-online-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenOnline();
+                    }}
+                    className="pixel-btn cursor-pointer bg-[#F5A623] hover:bg-[#FFC04D] text-[#14061F] font-pixel text-xs sm:text-sm px-6 py-3.5 tracking-wide whitespace-nowrap flex items-center gap-2"
+                  >
+                    <Globe className="w-4 h-4" /> GIOCA ONLINE
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenLobby();
+                    }}
+                    className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
+                  >
+                    LOBBY
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenSettings();
+                    }}
+                    className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
+                  >
+                    IMPOSTAZIONI
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenCredits();
+                    }}
+                    className="pixel-btn cursor-pointer bg-[#331752] hover:bg-[#492273] text-[#F5EEDC] font-pixel text-[10px] sm:text-xs px-5 py-2.5 whitespace-nowrap"
+                  >
+                    CREDITI
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Unica riga piana dei controlli nel margine sicuro inferiore */}
-          <div className="text-center text-[11px] sm:text-xs font-arcade font-semibold text-[#F5EEDC]/85 tracking-wide pixel-text-shadow">
+          <div className="text-center text-[11px] sm:text-xs font-arcade font-semibold text-[#F5EEDC]/90 tracking-wide pixel-text-shadow">
             WASD / Stick SX muovi · Mouse / Stick DX mira · Clic/Spazio/A calcia · Q/E o LB/RB effetto · P/Start pausa
           </div>
         </div>
@@ -241,3 +350,4 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     </>
   );
 };
+

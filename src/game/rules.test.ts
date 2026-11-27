@@ -56,6 +56,8 @@ import {
   PositionSyncThrottler,
   validateHostKick,
 } from './networkSync';
+import { computeFacingAndLean, selectCharacterPose } from '../theme/characterSprites';
+import { isPurpleChromaBg, selectSpriteAngleFromVector } from '../theme/assetLoader';
 import type { BallFlight, PlayerState } from './types';
 
 function makePlayer(id: string, lives = 3, isAlive = true): PlayerState {
@@ -781,6 +783,82 @@ test('applyRadialDeadzone and sampleGamepadState map analog sticks, D-Pad, trigg
   assert.equal(padDpad.devilFog, true);
   assert.equal(padDpad.devilBounce, true);
 });
+
+// ============================================================================
+// TEST ANIMAZIONI E ORIENTAMENTO SPRITE METAL SLUG
+// ============================================================================
+
+test('selectCharacterPose cycles 3-frame idle/run, 2-frame kick, and computeFacingAndLean tracks ball and lean', () => {
+  // Idle cicla su 3 frame distinti (idle0, idle1, idle2)
+  const idleFrames = new Set([
+    selectCharacterPose('idle', 0, 0, 0.0, 0),
+    selectCharacterPose('idle', 0, 0, 0.25, 0),
+    selectCharacterPose('idle', 0, 0, 0.5, 0),
+  ]);
+  assert.equal(idleFrames.size, 3);
+
+  // Run cicla su 3 frame distinti (run0, run1, run2)
+  const runFrames = new Set([
+    selectCharacterPose('run', 0, 0.0, 0, 0),
+    selectCharacterPose('run', 0, 0.25, 0, 0),
+    selectCharacterPose('run', 0, 0.5, 0, 0),
+  ]);
+  assert.equal(runFrames.size, 3);
+
+  // Kick ha caricamento (kick0) e gamba estesa (kick1)
+  assert.equal(selectCharacterPose('kick', 0.26, 0, 0, 0), 'kick0');
+  assert.equal(selectCharacterPose('kick', 0.14, 0, 0, 0), 'kick1');
+  assert.equal(selectCharacterPose('perfect_kick', 0.1, 0, 0, 0), 'kick1');
+  assert.equal(selectCharacterPose('hurt', 0.2, 0, 0, 0), 'hurt');
+
+  // Auto-flip orizzontale verso la palla (palla a sinistra -> flipX = true, palla a destra -> flipX = false)
+  const faceLeft = computeFacingAndLean({ x: 0.4, y: 0.5 }, { x: 0, y: 0 }, { x: -0.2, y: 0.1 }, 0);
+  assert.equal(faceLeft.flipX, true);
+  assert.equal(faceLeft.leanRad, 0);
+
+  const faceRightRunning = computeFacingAndLean(
+    { x: -0.4, y: 0.5 },
+    { x: 0.7, y: 0 },
+    { x: 0.2, y: 0.1 },
+    Math.PI
+  );
+  assert.equal(faceRightRunning.flipX, false);
+  assert.ok(faceRightRunning.leanRad > 0.05);
+});
+
+// ============================================================================
+// TEST ASSET 16-BIT: 5 ANGOLAZIONI SPRITE SHEET E CHROMA-KEY VIOLA
+// ============================================================================
+
+test('selectSpriteAngleFromVector maps all 5 sprite sheet angles with flipX symmetry and isPurpleChromaBg preserves dark outlines', () => {
+  // 5 colonne: 0=schiena, 1=3/4 dietro, 2=profilo, 3=3/4 davanti, 4=fronte
+  assert.deepEqual(selectSpriteAngleFromVector(0, -1), { angleIndex: 0, flipX: false });
+  assert.deepEqual(selectSpriteAngleFromVector(0.7, -0.7), { angleIndex: 1, flipX: false });
+  assert.deepEqual(selectSpriteAngleFromVector(-0.7, -0.7), { angleIndex: 1, flipX: true });
+  assert.deepEqual(selectSpriteAngleFromVector(1, 0), { angleIndex: 2, flipX: false });
+  assert.deepEqual(selectSpriteAngleFromVector(-1, 0), { angleIndex: 2, flipX: true });
+  assert.deepEqual(selectSpriteAngleFromVector(0.7, 0.7), { angleIndex: 3, flipX: false });
+  assert.deepEqual(selectSpriteAngleFromVector(-0.7, 0.7), { angleIndex: 3, flipX: true });
+  assert.deepEqual(selectSpriteAngleFromVector(0, 1), { angleIndex: 4, flipX: false });
+
+  // Fallback verso il centro quando il vettore è nullo (giocatore in basso a PI/2 guarda verso l'alto -> schiena 0)
+  assert.deepEqual(selectSpriteAngleFromVector(0, 0, Math.PI / 2), { angleIndex: 0, flipX: false });
+  // Giocatore in alto (-PI/2) guarda verso il basso -> fronte 4
+  assert.deepEqual(selectSpriteAngleFromVector(0, 0, -Math.PI / 2), { angleIndex: 4, flipX: false });
+
+  // Chroma-key viola: rimuove sfondo viola scuro e linee della griglia
+  assert.equal(isPurpleChromaBg(20, 9, 34), true);
+  assert.equal(isPurpleChromaBg(38, 28, 72), true);
+  assert.equal(isPurpleChromaBg(54, 42, 98), true);
+
+  // Preserva contorni neri, capelli neri, occhiali scuri, pelle e divise
+  assert.equal(isPurpleChromaBg(10, 8, 12), false);
+  assert.equal(isPurpleChromaBg(28, 28, 30), false);
+  assert.equal(isPurpleChromaBg(230, 170, 120), false);
+  assert.equal(isPurpleChromaBg(50, 110, 210), false);
+  assert.equal(isPurpleChromaBg(210, 52, 42), false);
+});
+
 
 
 

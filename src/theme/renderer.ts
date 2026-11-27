@@ -16,7 +16,13 @@ import type {
   UserSettings,
   Vec2,
 } from '../game/types';
-import { getSpriteBank, type SpriteDirection, type SpritePose } from './pixelSprites';
+import { computeFacingAndLean, selectCharacterPose } from './characterSprites';
+import {
+  ARENA_IMAGE_GEOMETRY,
+  getGameAssets,
+  selectSpriteAngleFromVector,
+} from './assetLoader';
+import { getSpriteBank } from './pixelSprites';
 
 const MAX_PARTICLES = 240;
 
@@ -103,9 +109,12 @@ export class ArenaRenderer {
   private staticBackdrop: HTMLCanvasElement | null = null;
   private warmGlowSprite: HTMLCanvasElement | null = null;
   private goldGlowSprite: HTMLCanvasElement | null = null;
+  private purpleGlowSprite: HTMLCanvasElement | null = null;
   private obsidianRimCanvas: HTMLCanvasElement | null = null;
   private stoneFloorCanvas: HTMLCanvasElement | null = null;
   private nameplateRects: NameplateLogicalRect[] = [];
+  private prevKickingIds = new Set<string>();
+  private lastDustSpawnMs = new Map<string, number>();
 
   constructor() {
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -132,29 +141,32 @@ export class ArenaRenderer {
       });
     }
 
-    for (let i = 0; i < 38; i++) {
+    for (let i = 0; i < 28; i++) {
       this.embers.push({
-        x: ((i * 173 + 61) % 1240) + 20,
-        y: ((i * 131 + 29) % 700) + 10,
-        speed: 12 + (i % 6) * 5.5,
-        size: i % 5 === 0 ? 4 : i % 2 === 0 ? 3 : 2,
+        x: ((i * 191 + 47) % 1240) + 20,
+        y: ((i * 137 + 29) % 700) + 10,
+        speed: 14 + (i % 6) * 5.2,
+        size: i % 4 === 0 ? 4 : i % 2 === 0 ? 3 : 2,
         phase: i * 1.15,
-        drift: 8 + (i % 4) * 5,
+        drift: 9 + (i % 4) * 5.5,
         tone: i % 3,
       });
     }
 
     if (typeof document !== 'undefined') {
+      // Avvia subito il caricamento asincrono degli asset 16-bit (sfondo, personaggi, UI)
+      getGameAssets();
       this.staticBackdrop = this.bakeStaticBackdrop();
       this.warmGlowSprite = this.bakeRadialGlowSprite('warm');
       this.goldGlowSprite = this.bakeRadialGlowSprite('gold');
+      this.purpleGlowSprite = this.bakeRadialGlowSprite('purple');
       const stoneTile = this.bakeDarkStoneTile();
       this.obsidianRimCanvas = this.bakeObsidianRim(stoneTile);
       this.stoneFloorCanvas = this.bakeStoneFloor(stoneTile);
     }
   }
 
-  private bakeRadialGlowSprite(kind: 'warm' | 'gold'): HTMLCanvasElement {
+  private bakeRadialGlowSprite(kind: 'warm' | 'gold' | 'purple'): HTMLCanvasElement {
     const size = 128;
     const half = size / 2;
     const off = document.createElement('canvas');
@@ -167,6 +179,11 @@ export class ArenaRenderer {
       grad.addColorStop(0.45, 'rgba(255, 190, 50, 0.55)');
       grad.addColorStop(0.78, 'rgba(255, 130, 28, 0.18)');
       grad.addColorStop(1, 'rgba(255, 130, 28, 0)');
+    } else if (kind === 'purple') {
+      grad.addColorStop(0, 'rgba(216, 180, 254, 0.85)');
+      grad.addColorStop(0.42, 'rgba(147, 51, 234, 0.5)');
+      grad.addColorStop(0.76, 'rgba(107, 44, 255, 0.16)');
+      grad.addColorStop(1, 'rgba(107, 44, 255, 0)');
     } else {
       grad.addColorStop(0, 'rgba(255, 224, 102, 0.95)');
       grad.addColorStop(0.34, 'rgba(255, 102, 31, 0.65)');
@@ -421,6 +438,25 @@ export class ArenaRenderer {
     slot.gravity = 0;
   }
 
+  private spawnFootDust(arenaPos: Vec2): void {
+    const p = arenaToLogical(arenaPos);
+    const dustColors = ['#B5A698', '#8C7E73', '#6E615B'];
+    for (let i = 0; i < 2; i++) {
+      const slot = this.particles[this.particleCursor];
+      this.particleCursor = (this.particleCursor + 1) % MAX_PARTICLES;
+      slot.active = true;
+      slot.x = p.x + (Math.random() - 0.5) * 14;
+      slot.y = p.y + 2 + (Math.random() - 0.5) * 4;
+      slot.vx = (Math.random() - 0.5) * 34;
+      slot.vy = -14 - Math.random() * 18;
+      slot.size = Math.random() < 0.5 ? 4 : 3;
+      slot.color = dustColors[(this.particleCursor + i) % dustColors.length];
+      slot.age = 0;
+      slot.life = 0.24 + Math.random() * 0.14;
+      slot.gravity = 18;
+    }
+  }
+
   public spawnVictoryConfetti(): void {
     const colors = ['#FF5A1F', '#FFD23F', '#2EF2FF', '#39FF88', '#F5EEDC'];
     const slot = this.particles[this.particleCursor];
@@ -471,19 +507,30 @@ export class ArenaRenderer {
       ctx.translate(Math.round(state.shakeX), Math.round(state.shakeY));
     }
 
-    // 1. Sfondo cielo e montagne pre-renderizzati + stelle/scintille
-    this.drawSkyAndStars(ctx, state);
+    const assets = getGameAssets();
+    const hasBackdrop = Boolean(assets.arenaBackdrop);
+
+    // 1. Sfondo procedurale di fallback solo finché l'immagine 16-bit non è pronta
+    if (!hasBackdrop) {
+      this.drawSkyAndStars(ctx, state);
+    }
 
     ctx.save();
     if (state.isDemo) {
-      ctx.translate(logicalWidth * 0.5, 355);
-      ctx.scale(0.76, 0.76);
+      // Scala 0.78 riempie edge-to-edge 1280x720 e centra perfettamente l'arena tra Logo e 5 tasti 3D
+      ctx.translate(logicalWidth * 0.5, 362);
+      ctx.scale(0.78, 0.78);
       ctx.translate(-GAME_CONFIG.arena.centerX, -GAME_CONFIG.arena.centerY);
     }
 
-    // 2. Fossato magma + bracieri + arena 2.5D ellittica
-    this.drawVolcanoCraterAndTorches(ctx, state);
-    this.drawArenaFloor(ctx, state);
+    // 2. Sfondo 16-bit vulcanico + luci torce/lava/vulcani + overlay settori & portale NEUTRA
+    if (hasBackdrop && assets.arenaBackdrop) {
+      this.drawImageArenaBackdrop(ctx, assets.arenaBackdrop, state);
+      this.drawBackdropArenaOverlays(ctx, state);
+    } else {
+      this.drawVolcanoCraterAndTorches(ctx, state);
+      this.drawArenaFloor(ctx, state);
+    }
 
     // 3. Disturbi a terra (Fiamma, Rimbalzo)
     this.drawGroundDisturbances(ctx, state);
@@ -494,7 +541,7 @@ export class ArenaRenderer {
     // 5. Personaggi vivi & Diavoletti ordinati per profondità Y (2.5D)
     this.drawDepthSortedActors(ctx, state);
 
-    // 6. Palle in volo
+    // 6. Palle in volo (palla tonda originale + scia infuocata)
     this.drawBalls(ctx, state);
 
     // 7. Disturbi aerei (Vento, Nebbia)
@@ -503,7 +550,7 @@ export class ArenaRenderer {
     // 8. Mirino mira libera (sempre visibile al giocatore umano attivo, anche con Nebbia!)
     this.drawFreeAimCrosshair(ctx, state);
 
-    // 9. Particelle pooled 8-bit + lampo d'impatto
+    // 9. Particelle pooled 8-bit/16-bit + lampo d'impatto
     this.drawParticlesAndFlash(ctx, state);
 
     // 10. Etichette fluttuanti
@@ -511,12 +558,340 @@ export class ArenaRenderer {
 
     ctx.restore();
 
+    // 10b. Braci e scintille quadrate calde che salgono lentamente sull'intera scena
+    if (hasBackdrop && !state.settings.reduceEffects) {
+      this.drawRisingEmbers(ctx, state);
+    }
+
     // 11. Conto alla rovescia 3-2-1-VIA!
     if (state.countdownActive) {
       this.drawCountdown(ctx, state);
     }
 
     ctx.restore();
+  }
+
+  private drawRisingEmbers(ctx: CanvasRenderingContext2D, state: RenderState): void {
+    const H = GAME_CONFIG.arena.logicalHeight;
+    const t = state.timeSec;
+    ctx.save();
+    for (const e of this.embers) {
+      const y = ((e.y - t * e.speed) % H + H) % H;
+      const heightNorm = y / H;
+      const x = e.x + Math.sin(t * 1.45 + e.phase) * e.drift;
+      const alpha = Math.max(0.18, Math.min(0.92, heightNorm * 1.15));
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle =
+        e.tone === 0 ? '#FFD23F' : e.tone === 1 ? '#FF8A1F' : '#FF5A1F';
+      ctx.fillRect(Math.round(x), Math.round(y), e.size, e.size);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Disegna l'immagine 16-bit vulcanica allineando 1:1 il cerchio di pietra disegnato
+   * con le coordinate logiche dell'arena e sovrapponendo bagliori caldi in flicker
+   * su torce, pozze di lava e crateri vulcanici.
+   */
+  private drawImageArenaBackdrop(
+    ctx: CanvasRenderingContext2D,
+    backdrop: HTMLImageElement,
+    state: RenderState
+  ): void {
+    const { centerX, centerY, radiusX } = GAME_CONFIG.arena;
+    const imgScale = radiusX / ARENA_IMAGE_GEOMETRY.radiusX;
+    const drawX = centerX - ARENA_IMAGE_GEOMETRY.centerX * imgScale;
+    const drawY = centerY - ARENA_IMAGE_GEOMETRY.centerY * imgScale;
+    const drawW = ARENA_IMAGE_GEOMETRY.width * imgScale;
+    const drawH = ARENA_IMAGE_GEOMETRY.height * imgScale;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      backdrop,
+      Math.round(drawX),
+      Math.round(drawY),
+      Math.round(drawW),
+      Math.round(drawH)
+    );
+
+    if (this.warmGlowSprite) {
+      const t = state.timeSec;
+      const reduce = state.settings.reduceEffects;
+      ctx.globalCompositeOperation = 'lighter';
+
+      // Bagliore caldo pulsante sopra i 4 crateri vulcanici
+      for (let i = 0; i < ARENA_IMAGE_GEOMETRY.volcanoCraters.length; i++) {
+        const vc = ARENA_IMAGE_GEOMETRY.volcanoCraters[i];
+        const lx = drawX + vc.x * imgScale;
+        const ly = drawY + vc.y * imgScale;
+        const flicker = reduce
+          ? 0.55
+          : 0.5 + 0.28 * Math.sin(t * 4.4 + i * 1.8) + 0.22 * Math.sin(t * 9.3 + i * 2.9);
+        const r = vc.r * imgScale * (0.9 + flicker * 0.22);
+        ctx.globalAlpha = 0.24 + flicker * 0.18;
+        ctx.drawImage(
+          this.warmGlowSprite,
+          Math.round(lx - r),
+          Math.round(ly - r),
+          Math.round(r * 2),
+          Math.round(r * 2)
+        );
+      }
+
+      // Bagliore caldo animato attorno alle 4 torce dell'arena
+      for (let i = 0; i < ARENA_IMAGE_GEOMETRY.torches.length; i++) {
+        const tc = ARENA_IMAGE_GEOMETRY.torches[i];
+        const lx = drawX + tc.x * imgScale;
+        const ly = drawY + tc.y * imgScale;
+        const flicker = reduce
+          ? 0.55
+          : 0.5 + 0.3 * Math.sin(t * 8.6 + i * 2.2) + 0.2 * Math.sin(t * 16.1 + i * 4.1);
+        const r = tc.r * imgScale * (0.9 + flicker * 0.24);
+        ctx.globalAlpha = 0.34 + flicker * 0.22;
+        ctx.drawImage(
+          this.warmGlowSprite,
+          Math.round(lx - r),
+          Math.round(ly - r),
+          Math.round(r * 2),
+          Math.round(r * 2)
+        );
+      }
+
+      // Bagliore caldo sulle pozze di lava attorno all'arena
+      for (let i = 0; i < ARENA_IMAGE_GEOMETRY.lavaPools.length; i++) {
+        const lp = ARENA_IMAGE_GEOMETRY.lavaPools[i];
+        const lx = drawX + lp.x * imgScale;
+        const ly = drawY + lp.y * imgScale;
+        const pulse = reduce ? 0.5 : 0.5 + 0.5 * Math.sin(t * 3.1 + i * 1.45);
+        const rx = lp.r * imgScale * (0.95 + pulse * 0.14);
+        const ry = rx * 0.6;
+        ctx.globalAlpha = 0.18 + pulse * 0.14;
+        ctx.drawImage(
+          this.warmGlowSprite,
+          Math.round(lx - rx),
+          Math.round(ly - ry),
+          Math.round(rx * 2),
+          Math.round(ry * 2)
+        );
+      }
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Overlay dinamici sopra l'arena 16-bit:
+   * - Illumina lo spicchio dove sta atterrando la palla o quello sotto il mirino
+   * - Disegna divisori chiari quando i giocatori vivi != 6 (dopo eliminazioni o partite 2/4/8)
+   * - Anima il portale centrale NEUTRA con particelle viola orbitanti/pulsanti
+   */
+  private drawBackdropArenaOverlays(ctx: CanvasRenderingContext2D, state: RenderState): void {
+    const { centerX, centerY, radiusX, ellipseRatioY, neutralZoneRadius } = GAME_CONFIG.arena;
+    const radiusY = radiusX * ellipseRatioY;
+    const t = state.timeSec;
+
+    let aimedEnemyId: string | null = null;
+    if (!state.isDemo && state.aimZone === 'ENEMY_SECTOR') {
+      const zone = classifyArenaPoint(state.aimPos, state.sectors);
+      if (zone.zone === 'PLAYER') aimedEnemyId = zone.playerId;
+    }
+
+    const isFog =
+      state.activeDisturbance?.type === 'fog' && state.nowMs <= state.activeDisturbance.endMs;
+    const incomingSectorIds = new Set<string>();
+    if (!isFog) {
+      for (const ball of state.balls) {
+        const ev = evaluateBallPosition(ball, state.nowMs, false);
+        if (!ev.indicatorVisible) continue;
+        const landing = getEffectiveLanding(ball);
+        const zone = classifyArenaPoint(landing, state.sectors);
+        if (zone.zone === 'PLAYER') {
+          incomingSectorIds.add(zone.playerId);
+        }
+      }
+    }
+
+    const dynamicLayout = state.sectors.length !== 6;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Evidenziazione semitrasparente degli spicchi attivi (palla in arrivo / mira / layout dinamico)
+    for (const sector of state.sectors) {
+      const player = state.players.find((p) => p.id === sector.playerId);
+      if (!player) continue;
+      const preset = CHARACTER_PRESETS[player.presetId % CHARACTER_PRESETS.length];
+      const isAimTarget = aimedEnemyId === player.id;
+      const isIncomingBall = incomingSectorIds.has(player.id);
+      const isHumanSector = !state.isDemo && player.id === state.humanId;
+
+      if (dynamicLayout || isAimTarget || isIncomingBall || isHumanSector) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        const steps = 24;
+        const start = sector.centerAngle - sector.halfSweep;
+        const end = sector.centerAngle + sector.halfSweep;
+        for (let i = 0; i <= steps; i++) {
+          const a = start + ((end - start) * i) / steps;
+          ctx.lineTo(centerX + Math.cos(a) * radiusX, centerY + Math.sin(a) * radiusY);
+        }
+        ctx.closePath();
+
+        if (isIncomingBall) {
+          const pulse = state.settings.reduceEffects ? 0.6 : 0.5 + 0.5 * Math.sin(t * 10);
+          ctx.fillStyle = `rgba(255, 138, 36, ${0.14 + pulse * 0.12})`;
+          ctx.fill();
+        } else if (isAimTarget) {
+          ctx.fillStyle = 'rgba(57, 255, 136, 0.14)';
+          ctx.fill();
+        } else if (dynamicLayout) {
+          ctx.fillStyle = preset.primaryColor;
+          ctx.globalAlpha = isHumanSector ? 0.18 : 0.11;
+          ctx.fill();
+        } else if (isHumanSector) {
+          ctx.fillStyle = 'rgba(46, 242, 255, 0.08)';
+          ctx.fill();
+        }
+
+        if (isAimTarget || isIncomingBall) {
+          ctx.globalAlpha = 0.8;
+          ctx.strokeStyle = isAimTarget ? '#39FF88' : '#FFAE33';
+          ctx.lineWidth = 3.5;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (state.settings.colorblindMode) {
+        const symPos = arenaToLogical({
+          x: Math.cos(sector.centerAngle) * 0.52,
+          y: Math.sin(sector.centerAngle) * 0.52,
+        });
+        ctx.save();
+        ctx.font = 'bold 24px "Press Start 2P", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#F5EEDC';
+        ctx.globalAlpha = 0.84;
+        ctx.fillText(preset.symbol, Math.round(symPos.x), Math.round(symPos.y));
+        ctx.restore();
+      }
+    }
+
+    // Quando il numero di giocatori vivi cambia (es. dopo eliminazioni), ridisegna i confini reali
+    if (dynamicLayout) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245, 238, 220, 0.72)';
+      ctx.lineWidth = 3;
+      for (const sector of state.sectors) {
+        const a = sector.centerAngle - sector.halfSweep;
+        const inner = arenaToLogical({
+          x: Math.cos(a) * neutralZoneRadius,
+          y: Math.sin(a) * neutralZoneRadius,
+        });
+        const outer = arenaToLogical({ x: Math.cos(a), y: Math.sin(a) });
+        ctx.beginPath();
+        ctx.moveTo(inner.x, inner.y);
+        ctx.lineTo(outer.x, outer.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Portale NEUTRA centrale: alone pulsante + particelle viola pixel-art orbitanti lungo il bordo
+    const nzRx = radiusX * neutralZoneRadius;
+    const nzRy = radiusY * neutralZoneRadius;
+    const aimNeutral = state.aimZone === 'NEUTRAL' && !state.isDemo;
+    const portalPulse = state.settings.reduceEffects ? 0.55 : 0.5 + 0.5 * Math.sin(t * 3.8);
+
+    if (this.purpleGlowSprite) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (aimNeutral ? 0.42 : 0.24) + portalPulse * 0.16;
+      const gRx = nzRx * (1.26 + portalPulse * 0.08);
+      const gRy = nzRy * (1.26 + portalPulse * 0.08);
+      ctx.drawImage(
+        aimNeutral && this.goldGlowSprite ? this.goldGlowSprite : this.purpleGlowSprite,
+        Math.round(centerX - gRx),
+        Math.round(centerY - gRy),
+        Math.round(gRx * 2),
+        Math.round(gRy * 2)
+      );
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.strokeStyle = aimNeutral
+      ? '#FFD23F'
+      : `rgba(192, 132, 252, ${0.42 + portalPulse * 0.34})`;
+    ctx.lineWidth = aimNeutral ? 3.5 : 2.5;
+    ctx.beginPath();
+    ctx.ellipse(centerX, centerY, nzRx, nzRy, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 16 particelle viola pixelate orbitanti e pulsanti attorno al bordo NEUTRA
+    if (!state.settings.reduceEffects) {
+      const orbitCount = 16;
+      const palette = ['#D8B4FE', '#A855F7', '#F3E8FF', '#7C3AED'];
+      for (let i = 0; i < orbitCount; i++) {
+        const dir = i % 2 === 0 ? 1 : -0.72;
+        const speed = i % 2 === 0 ? 0.72 : 0.48;
+        const angle = (i / orbitCount) * Math.PI * 2 + t * speed * dir;
+        const radialWobble = 0.96 + Math.sin(t * 4.5 + i * 1.3) * 0.09;
+        const px = centerX + Math.cos(angle) * nzRx * radialWobble;
+        const py =
+          centerY +
+          Math.sin(angle) * nzRy * radialWobble -
+          Math.abs(Math.sin(t * 3.2 + i)) * 5;
+        const pSize = i % 3 === 0 ? 4 : 3;
+        ctx.globalAlpha = 0.45 + 0.5 * (0.5 + 0.5 * Math.sin(t * 5.2 + i * 0.9));
+        ctx.fillStyle = aimNeutral && i % 2 === 0 ? '#FFD23F' : palette[i % palette.length];
+        ctx.fillRect(Math.round(px - pSize / 2), Math.round(py - pSize / 2), pSize, pSize);
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+
+    ctx.restore(); // Fine clip ellisse arena
+
+    // Arco esterno luminoso pulsante sullo spicchio verso cui si dirige la palla
+    if (incomingSectorIds.size > 0) {
+      const pulse = state.settings.reduceEffects ? 0.75 : 0.65 + 0.35 * Math.sin(t * 10);
+      for (const sector of state.sectors) {
+        if (!incomingSectorIds.has(sector.playerId)) continue;
+        const start = sector.centerAngle - sector.halfSweep;
+        const end = sector.centerAngle + sector.halfSweep;
+
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 145, 36, ${0.46 * pulse})`;
+        ctx.lineWidth = 12;
+        ctx.beginPath();
+        ctx.ellipse(centerX, centerY, radiusX + 1, radiusY + 1, 0, start, end);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 224, 102, ${0.78 + 0.22 * pulse})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(centerX, centerY, radiusX, radiusY, 0, start, end);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Morte improvvisa: sottile pulsazione cremisi/oro lungo l'anello dell'arena
+    if (state.duelSuddenDeath) {
+      const sdPulse = 0.5 + 0.5 * Math.sin(t * 9);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 90, 31, ${0.42 + sdPulse * 0.35})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(centerX, centerY, radiusX + 2, radiusY + 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private drawSkyAndStars(ctx: CanvasRenderingContext2D, state: RenderState): void {
@@ -1209,6 +1584,13 @@ export class ArenaRenderer {
   private drawDepthSortedActors(ctx: CanvasRenderingContext2D, state: RenderState): void {
     const bank = getSpriteBank();
     this.nameplateRects = [];
+    ctx.imageSmoothingEnabled = false;
+
+    // Pre-calcola posizioni attuali delle palle per orientare automaticamente i personaggi verso la palla
+    const ballGroundPositions: Vec2[] = state.balls.map((ball) => {
+      const ev = evaluateBallPosition(ball, state.nowMs, false);
+      return ev.ground;
+    });
 
     const actors = state.players.map((player) => {
       const pos: Vec2 = player.isAlive
@@ -1223,10 +1605,12 @@ export class ArenaRenderer {
 
     actors.sort((a, b) => a.screen.y - b.screen.y);
 
-    for (const { player, screen } of actors) {
+    const activeKickingIds = new Set<string>();
+
+    for (const { player, pos, screen } of actors) {
       const preset = CHARACTER_PRESETS[player.presetId % CHARACTER_PRESETS.length];
       const depthNorm = Math.max(0, Math.min(1, (screen.y - 160) / 480));
-      const baseScale = 2.6 + depthNorm * 0.95;
+      const baseScale = 2.25 + depthNorm * 0.72;
 
       if (!player.isAlive) {
         const bobY = Math.sin(state.timeSec * 5 + player.presetId) * 7;
@@ -1237,6 +1621,7 @@ export class ArenaRenderer {
         const flipX = Math.cos(player.angle) > 0;
 
         ctx.save();
+        ctx.imageSmoothingEnabled = false;
         ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
         ctx.beginPath();
         ctx.ellipse(screen.x, screen.y + 18, 18, 8, 0, 0, Math.PI * 2);
@@ -1251,66 +1636,234 @@ export class ArenaRenderer {
         continue;
       }
 
-      const sinA = Math.sin(player.angle);
-      const cosA = Math.cos(player.angle);
-      let dir: SpriteDirection = 'front';
-      let flipX = false;
-      if (sinA > 0.52) {
-        dir = 'back';
-      } else if (sinA < -0.52) {
-        dir = 'front';
-      } else {
-        dir = 'side';
-        flipX = cosA > 0;
+      // Trova la palla più vicina per orientare il personaggio tra le 5 angolazioni dello sprite sheet
+      let nearestBallPos: Vec2 | null = null;
+      let bestDist = Infinity;
+      for (const bp of ballGroundPositions) {
+        const d = Math.hypot(bp.x - pos.x, bp.y - pos.y);
+        if (d < bestDist) {
+          bestDist = d;
+          nearestBallPos = bp;
+        }
       }
 
-      let pose: SpritePose = 'idle0';
-      if (player.animState === 'kick' || player.animState === 'perfect_kick') {
-        pose = 'kick';
-      } else if (player.animState === 'hurt') {
-        pose = 'hurt';
-      } else if (player.animState === 'win') {
-        pose = Math.floor(state.timeSec * 7) % 2 === 0 ? 'win' : 'idle0';
-      } else if (player.animState === 'run') {
-        pose = Math.floor(player.walkPhase * 4) % 2 === 0 ? 'run0' : 'run1';
-      } else {
-        pose = Math.floor(state.timeSec * 3.5 + player.presetId) % 2 === 0 ? 'idle0' : 'idle1';
+      const moveSpeed = Math.hypot(player.vel.x, player.vel.y);
+      const isMoving = player.animState === 'run' || moveSpeed > 0.08;
+      const isKicking = player.animState === 'kick' || player.animState === 'perfect_kick';
+
+      // Vettore verso la palla (o direzione movimento se nessuna palla attiva) per le 5 pose + flip
+      let lookDx = 0;
+      let lookDy = 0;
+      if (nearestBallPos) {
+        lookDx = nearestBallPos.x - pos.x;
+        lookDy = nearestBallPos.y - pos.y;
+      } else if (moveSpeed > 0.08) {
+        lookDx = player.vel.x;
+        lookDy = player.vel.y;
       }
 
-      const sprite = bank.getCharacter(player.presetId, dir, pose);
-      const w = Math.round(sprite.width * baseScale * player.squashX);
-      const h = Math.round(sprite.height * baseScale * player.squashY);
+      const { angleIndex, flipX: sheetFlipX } = selectSpriteAngleFromVector(
+        lookDx,
+        lookDy,
+        player.angle
+      );
+      const assets = getGameAssets();
+      const sheetFrame = assets.getCharacterFrame(player.presetId, angleIndex);
+
+      // Particelle di polvere/cenere pixelate sotto i piedi durante il movimento
+      if (isMoving && !state.settings.reduceEffects) {
+        const prevDust = this.lastDustSpawnMs.get(player.id) ?? 0;
+        if (state.nowMs - prevDust >= 115) {
+          this.lastDustSpawnMs.set(player.id, state.nowMs);
+          this.spawnFootDust(pos);
+        }
+      }
+
+      // Scintille pixelate d'impatto al momento del calcio
+      if (isKicking) {
+        activeKickingIds.add(player.id);
+        if (!this.prevKickingIds.has(player.id) && !state.settings.reduceEffects) {
+          const lookMag = Math.hypot(lookDx, lookDy);
+          const kickDirX = lookMag > 0.02 ? lookDx / lookMag : sheetFlipX ? -1 : 1;
+          const kickDirY = lookMag > 0.02 ? lookDy / lookMag : 0;
+          const footArenaPos = {
+            x: pos.x + kickDirX * 0.06,
+            y: pos.y + kickDirY * 0.04,
+          };
+          const useGreen = player.animState === 'perfect_kick' || player.presetId === 2;
+          this.spawnBurst(footArenaPos, 18, useGreen ? '#39FF88' : '#FF5A1F', 12, 190, 210);
+          this.spawnBurst(footArenaPos, 18, useGreen ? '#D8FF6B' : '#FFD23F', 6, 135, 160);
+        }
+      }
+
+      // Dimensioni e stato finale del personaggio (usato anche per scudo e targhetta)
+      let drawnW = 64;
+      let drawnH = 80;
 
       ctx.save();
+      ctx.imageSmoothingEnabled = false;
 
-      ctx.fillStyle = 'rgba(10, 3, 18, 0.55)';
+      // Ombra ellittica scura semi-trasparente a 2 livelli sempre ancorata a terra
+      const shadowRx = 26 * (baseScale / 2.65);
+      const shadowRy = 11.5 * (baseScale / 2.65);
+      ctx.fillStyle = 'rgba(8, 3, 15, 0.34)';
       ctx.beginPath();
-      ctx.ellipse(screen.x, screen.y + 4, 24 * (baseScale / 3), 11 * (baseScale / 3), 0, 0, Math.PI * 2);
+      ctx.ellipse(screen.x, screen.y + 4, shadowRx * 1.18, shadowRy * 1.18, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(8, 3, 15, 0.64)';
+      ctx.beginPath();
+      ctx.ellipse(screen.x, screen.y + 4, shadowRx, shadowRy, 0, 0, Math.PI * 2);
       ctx.fill();
 
       if (player.id === state.humanId && !state.isDemo) {
         ctx.strokeStyle = '#2EF2FF';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.ellipse(screen.x, screen.y + 4, 30 * (baseScale / 3), 15 * (baseScale / 3), 0, 0, Math.PI * 2);
+        ctx.ellipse(screen.x, screen.y + 4, shadowRx * 1.32, shadowRy * 1.38, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Leggera animazione idle di respiro/rimbalzo (1-2 px pixel-snapped, lasciando fissa l'ombra a terra)
-      const idleBobPx =
-        player.animState === 'idle' && !state.settings.reduceEffects
-          ? Math.round(Math.sin(state.timeSec * 4.5 + player.presetId * 1.35) * 1.6)
-          : 0;
+      if (sheetFrame) {
+        // Sprite 16-bit dal foglio personaggi (5 angolazioni + micro-animazioni procedurali fluide)
+        const reduce = state.settings.reduceEffects;
+        const heightBoost = player.presetId === 3 ? 1.07 : 1.0;
+        const targetH = (76 + depthNorm * 22) * heightBoost;
+        const aspect = sheetFrame.width / Math.max(1, sheetFrame.height);
 
-      ctx.translate(Math.round(screen.x), Math.round(screen.y + 6 + idleBobPx));
-      if (flipX) ctx.scale(-1, 1);
-      ctx.drawImage(sprite, -Math.round(w / 2), -h, w, h);
+        // 1. Idle: respiro verticale (1-2px) + leggero squash & stretch Y (~3%)
+        const breathWave = Math.sin(state.timeSec * 4.6 + player.presetId * 1.35);
+        const idleBobPx = !isMoving && !isKicking && !reduce ? breathWave * 1.6 : 0;
+        const breathScaleY = !isMoving && !isKicking && !reduce ? 1 + breathWave * 0.03 : 1;
+        const breathScaleX = !isMoving && !isKicking && !reduce ? 1 - breathWave * 0.015 : 1;
 
-      if (player.hitFlashTimer > 0 && !state.settings.reduceEffects) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
-        ctx.fillRect(-Math.round(w * 0.36), -Math.round(h * 0.92), Math.round(w * 0.72), Math.round(h * 0.84));
+        // 2. Movimento: saltello ritmico (2-3px) + leggera inclinazione del busto
+        const runHopPx =
+          isMoving && !isKicking && !reduce
+            ? -Math.abs(Math.sin(player.walkPhase * Math.PI)) * 3.0
+            : 0;
+        const leanRad =
+          isMoving && !reduce
+            ? Math.max(-0.11, Math.min(0.11, player.vel.x * 0.14))
+            : 0;
+
+        // 3. Calcio: scatto rapido in avanti verso la palla + pop di scala 1.15x (~100ms)
+        let kickSnapX = 0;
+        let kickSnapY = 0;
+        let kickPop = 1;
+        if (isKicking && !reduce) {
+          const kickRatio = Math.max(0, Math.min(1, player.animTimer / 0.24));
+          const lookMag = Math.hypot(lookDx, lookDy);
+          const nx = lookMag > 0.02 ? lookDx / lookMag : sheetFlipX ? -1 : 1;
+          const ny = lookMag > 0.02 ? lookDy / lookMag : 0;
+          kickSnapX = nx * 8.5 * kickRatio;
+          kickSnapY = ny * 5.0 * kickRatio;
+          // Pop 1.15x per ~100ms dall'impatto, poi rientro morbido
+          kickPop = player.animTimer > 0.14 ? 1.15 : 1 + (player.animTimer / 0.14) * 0.15;
+        }
+
+        const totalScaleX = player.squashX * breathScaleX * kickPop;
+        const totalScaleY = player.squashY * breathScaleY * kickPop;
+        drawnH = Math.round(targetH * totalScaleY);
+        drawnW = Math.round(targetH * aspect * totalScaleX);
+
+        ctx.translate(
+          Math.round(screen.x + kickSnapX),
+          Math.round(screen.y + 7 + idleBobPx + runHopPx + kickSnapY)
+        );
+        if (leanRad !== 0) {
+          ctx.rotate(leanRad);
+        }
+        if (sheetFlipX) {
+          ctx.scale(-1, 1);
+        }
+
+        ctx.drawImage(sheetFrame.canvas, -Math.round(drawnW / 2), -drawnH, drawnW, drawnH);
+
+        // Energia pixelata sul piede al calcio
+        if (isKicking && player.animTimer > 0.08 && !reduce) {
+          const useGreen = player.animState === 'perfect_kick' || player.presetId === 2;
+          const energySprite = bank.getKickEnergy(useGreen ? 'green' : 'orange');
+          if (energySprite) {
+            const ew = Math.round(energySprite.width * baseScale * 0.95);
+            const eh = Math.round(energySprite.height * baseScale * 0.95);
+            ctx.drawImage(
+              energySprite,
+              Math.round(drawnW * 0.22),
+              -Math.round(drawnH * 0.56),
+              ew,
+              eh
+            );
+          }
+        }
+
+        // Danno / Perdita vita: hit-flash bianco/rosso alternato lungo la silhouette esatta
+        if (player.hitFlashTimer > 0 && !reduce) {
+          const flashCanvas =
+            Math.floor(state.timeSec * 26) % 2 === 0
+              ? sheetFrame.flashWhite
+              : sheetFrame.flashRed;
+          ctx.drawImage(flashCanvas, -Math.round(drawnW / 2), -drawnH, drawnW, drawnH);
+        }
+      } else {
+        // Fallback procedurale Metal Slug (personaggi extra ZARA/VEX o primi frame di caricamento)
+        const { flipX, leanRad } = computeFacingAndLean(
+          pos,
+          player.vel,
+          nearestBallPos,
+          player.angle
+        );
+        const pose = selectCharacterPose(
+          player.animState,
+          player.animTimer,
+          player.walkPhase,
+          state.timeSec,
+          player.presetId
+        );
+        const spriteSet = bank.getCharacterSet(player.presetId, pose);
+        const sprite = spriteSet.normal;
+        drawnW = Math.round(sprite.width * baseScale * player.squashX);
+        drawnH = Math.round(sprite.height * baseScale * player.squashY);
+
+        const idleBobPx =
+          player.animState === 'idle' && !state.settings.reduceEffects
+            ? Math.round(Math.sin(state.timeSec * 4.6 + player.presetId * 1.35) * 1.4)
+            : 0;
+
+        ctx.translate(Math.round(screen.x), Math.round(screen.y + 8 + idleBobPx));
+        if (!state.settings.reduceEffects && leanRad !== 0) {
+          ctx.rotate(leanRad);
+        }
+        if (flipX) ctx.scale(-1, 1);
+
+        ctx.drawImage(sprite, -Math.round(drawnW / 2), -drawnH, drawnW, drawnH);
+
+        if (isKicking && pose === 'kick1' && !state.settings.reduceEffects) {
+          const useGreen = player.animState === 'perfect_kick' || player.presetId === 2;
+          const energySprite = bank.getKickEnergy(useGreen ? 'green' : 'orange');
+          if (energySprite) {
+            const ew = Math.round(energySprite.width * baseScale * 0.92);
+            const eh = Math.round(energySprite.height * baseScale * 0.92);
+            ctx.drawImage(
+              energySprite,
+              Math.round(drawnW * 0.16),
+              -Math.round(drawnH * 0.62),
+              ew,
+              eh
+            );
+          }
+        }
+
+        if (player.hitFlashTimer > 0 && !state.settings.reduceEffects) {
+          const flashTone = Math.floor(state.timeSec * 26) % 2 === 0 ? 'white' : 'red';
+          const flashSprite = bank.getCharacterFlash(player.presetId, pose, flashTone);
+          ctx.drawImage(flashSprite, -Math.round(drawnW / 2), -drawnH, drawnW, drawnH);
+        }
       }
       ctx.restore();
+
+      const w = drawnW;
+      const h = drawnH;
 
       if (player.hasShield) {
         ctx.save();
@@ -1333,7 +1886,9 @@ export class ArenaRenderer {
         ctx.restore();
       }
 
-      const rawLabelY = sinA > 0.55 ? screen.y + 24 : screen.y - h - 14;
+      const sinA = Math.sin(player.angle);
+      const putLabelBelow = sinA > 0.55 || (state.isDemo && sinA < -0.6);
+      const rawLabelY = putLabelBelow ? screen.y + 24 : screen.y - h - 10;
       const labelY = Math.max(46, Math.min(688, rawLabelY));
       const isLocalPlayer = player.id === state.humanId;
       const rect = this.drawPlayerBadge(
@@ -1352,9 +1907,11 @@ export class ArenaRenderer {
       }
 
       if (player.emoteText && player.emoteTimer > 0) {
-        this.drawEmoteBubble(ctx, screen.x, Math.max(36, screen.y - h - 38), player.emoteText);
+        this.drawEmoteBubble(ctx, screen.x, Math.max(36, screen.y - h - 34), player.emoteText);
       }
     }
+
+    this.prevKickingIds = activeKickingIds;
   }
 
   private drawPlayerBadge(

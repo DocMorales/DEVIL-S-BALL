@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Flame, Pause, Shield, Smile, Volume2, VolumeX, Wind, CloudFog, Sparkles, X } from 'lucide-react';
+import { Flame, Pause, Shield, Smile, Wind, CloudFog, Sparkles, X } from 'lucide-react';
 import { EMOTES } from '../config/gameConfig';
 import type { DevilPowerType, HudSnapshot } from '../game/types';
+import { AudioSkullButton } from './AudioSkullButton';
 
 interface GameHUDProps {
   hud: HudSnapshot;
@@ -215,23 +216,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <Smile className="w-5 h-5" />
             </button>
 
-            <button
-              type="button"
+            <AudioSkullButton
+              muted={muted}
+              onToggleMute={onToggleMute}
+              sizeClass="w-11 h-12"
               tabIndex={-1}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleMute();
-              }}
-              aria-label={muted ? 'Attiva audio' : 'Disattiva audio'}
-              title="Muto [M]"
-              className="pixel-btn bg-[#210C33] hover:bg-[#351552] text-[#F5EEDC] w-11 h-11 flex items-center justify-center"
-            >
-              {muted ? (
-                <VolumeX className="w-5 h-5 text-[#FF5A1F]" />
-              ) : (
-                <Volume2 className="w-5 h-5 text-[#2EF2FF]" />
-              )}
-            </button>
+            />
 
             <button
               type="button"

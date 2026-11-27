@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -18,6 +18,7 @@ import type {
   OnlineRoomState,
 } from '../game/networkSync';
 import type { P2PRole } from '../game/p2pNetwork';
+import { getGameAssets } from '../theme/assetLoader';
 import { getSpriteBank } from '../theme/pixelSprites';
 
 interface OnlineLobbyModalProps {
@@ -60,11 +61,17 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   const [joinCode, setJoinCode] = useState(initialJoinCode.toUpperCase());
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [assetVer, setAssetVer] = useState(0);
+
+  useEffect(() => {
+    return getGameAssets().subscribe(() => setAssetVer((v) => v + 1));
+  }, []);
 
   const portraits = useMemo(() => {
+    void assetVer;
     const bank = getSpriteBank();
     return CHARACTER_PRESETS.map((p) => bank.getPortraitDataUrl(p.id, 'idle0'));
-  }, []);
+  }, [assetVer]);
 
   const isHost = Boolean(room && clientId && room.hostClientId === clientId);
   const myMember = room?.members.find((m) => m.clientId === clientId) ?? null;
