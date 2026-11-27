@@ -87,11 +87,16 @@ export class RoomManager {
       name: string;
       presetId: number;
       config?: Partial<RoomConfig>;
+      forcedCode?: string;
     }
   ): { ok: true; room: RoomStatePayload; seatId: string } | { ok: false; error: string } {
     this.leaveRoom(clientId);
 
-    let code = generateRoomCode();
+    const requested = options.forcedCode?.trim().toUpperCase();
+    let code =
+      requested && isValidRoomCode(requested) && !this.rooms.has(requested)
+        ? requested
+        : generateRoomCode();
     let tries = 0;
     while (this.rooms.has(code) && tries < 20) {
       code = generateRoomCode();
@@ -459,6 +464,11 @@ export class RoomManager {
     }
 
     this.broadcastRoomState(room);
+  }
+
+  public getRoomStateForClient(clientId: string): RoomStatePayload | null {
+    const room = this.getRoomForClient(clientId);
+    return room ? this.serializeRoom(room) : null;
   }
 
   public getRoomMatchForTest(code: string): OnlineMatchSession | null {

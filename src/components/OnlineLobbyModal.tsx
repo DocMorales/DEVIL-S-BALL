@@ -5,10 +5,9 @@ import {
   Crown,
   Globe,
   Link2,
-  Lock,
   LogOut,
   Play,
-  RefreshCw,
+  Radio,
   Users,
   X,
 } from 'lucide-react';
@@ -17,24 +16,22 @@ import type {
   OnlineConnectionStatus,
   OnlineRoomConfig,
   OnlineRoomState,
-  PublicRoomSummary,
 } from '../game/networkSync';
+import type { P2PRole } from '../game/p2pNetwork';
 import { getSpriteBank } from '../theme/pixelSprites';
 
 interface OnlineLobbyModalProps {
   connectionStatus: OnlineConnectionStatus;
+  role: P2PRole;
   clientId: string | null;
   room: OnlineRoomState | null;
-  publicRooms: PublicRoomSummary[];
   errorMessage: string | null;
   playerName: string;
   playerPresetId: number;
-  defaultConfig: OnlineRoomConfig;
   initialJoinCode?: string;
   onChangeProfile: (name: string, presetId: number) => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
-  onRefreshRooms: () => void;
   onUpdateConfig: (partial: Partial<OnlineRoomConfig>) => void;
   onToggleReady: (isReady: boolean) => void;
   onStartMatch: () => void;
@@ -44,9 +41,9 @@ interface OnlineLobbyModalProps {
 
 export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   connectionStatus,
+  role,
   clientId,
   room,
-  publicRooms,
   errorMessage,
   playerName,
   playerPresetId,
@@ -54,7 +51,6 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   onChangeProfile,
   onCreateRoom,
   onJoinRoom,
-  onRefreshRooms,
   onUpdateConfig,
   onToggleReady,
   onStartMatch,
@@ -116,19 +112,19 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
             <div className="flex items-center gap-2.5">
               <Globe className="w-5 h-5 text-[#2EF2FF]" />
               <h2 id="online-lobby-title" className="font-pixel text-sm sm:text-base text-[#2EF2FF]">
-                MULTIPLAYER ONLINE
+                MULTIPLAYER ONLINE P2P
               </h2>
             </div>
             <p className="text-xs text-[#F5EEDC]/75 mt-0.5">
               {room
-                ? 'Condividi codice o link con gli amici: i posti liberi saranno completati dai Bot.'
-                : 'Crea una stanza, entra con un codice di 4 lettere o unisciti a una partita aperta.'}
+                ? 'Il browser dell’Host fa da server: condividi il codice o il link diretto con gli amici.'
+                : 'Chi crea la stanza fa da server diretto (P2P); gli amici entrano col codice a 4 lettere.'}
             </p>
           </div>
           <button
             type="button"
             onClick={() => {
-              if (room) onLeaveRoom();
+              if (room || role !== 'idle') onLeaveRoom();
               onClose();
             }}
             aria-label="Chiudi multiplayer online"
@@ -142,21 +138,28 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
         {errorMessage && (
           <div
             role="alert"
-            className="mb-4 bg-[#3D0C1D] border-2 border-[#FF3B5C] px-3 py-2 text-xs font-pixel text-[#FFD23F]"
+            className="mb-3 bg-[#3D0C1D] border-2 border-[#FF3B5C] px-3 py-2 text-xs font-pixel text-[#FFD23F]"
           >
             {errorMessage}
           </div>
         )}
 
-        {/* Connessione in corso */}
-        {connectionStatus === 'connecting' && !room && (
-          <div className="mb-4 bg-[#150722] border-2 border-[#2EF2FF] px-3 py-2 text-xs font-pixel text-[#2EF2FF]">
-            CONNESSIONE AL SERVER ONLINE...
+        {/* Stato connessione attivo SOLO quando ci si sta connettendo a un Host */}
+        {role === 'client' && connectionStatus === 'connecting' && !room && (
+          <div className="mb-3 bg-[#150722] border-2 border-[#2EF2FF] px-3 py-2 text-xs font-pixel text-[#2EF2FF] flex items-center justify-between gap-2">
+            <span>CONNESSIONE ALL&apos;HOST IN CORSO...</span>
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className="pixel-btn bg-[#2C1244] text-[#F5EEDC] text-[9px] px-2.5 py-1"
+            >
+              ANNULLA
+            </button>
           </div>
         )}
 
         {!room ? (
-          /* ================= VISTA 1: CREA / ENTRA / STANZE APERTE ================= */
+          /* ================= VISTA 1: CREA (HOST=SERVER) O ENTRA (CLIENT) ================= */
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {/* Colonna 1: Profilo giocatore */}
             <div className="space-y-4">
@@ -174,7 +177,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   value={playerName}
                   onChange={(e) => onChangeProfile(e.target.value, playerPresetId)}
                   placeholder="ROCCO"
-                  className="w-full bg-[#12051D] border-2 border-[#F5EEDC] px-3 py-2.5 font-pixel text-xs text-[#F5EEDC] focus:outline-none focus:border-[#2EF2FF]"
+                  className="w-full min-w-0 bg-[#12051D] border-2 border-[#F5EEDC] px-3 py-2.5 font-pixel text-xs text-[#F5EEDC] focus:outline-none focus:border-[#2EF2FF]"
                 />
               </div>
 
@@ -213,7 +216,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               </div>
             </div>
 
-            {/* Colonna 2: Crea Stanza, Codice, Lista Stanze Pubbliche */}
+            {/* Colonna 2: Crea Stanza (Host = Server) o Entra con Codice (Client) */}
             <div className="space-y-4">
               <button
                 type="button"
@@ -221,35 +224,37 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 onClick={onCreateRoom}
                 className="w-full pixel-btn bg-[#39FF88] hover:bg-[#5EFFA1] text-[#14061F] font-pixel text-xs sm:text-sm py-3.5 px-4 flex items-center justify-center gap-2"
               >
-                <Users className="w-4 h-4" /> CREA NUOVA STANZA
+                <Users className="w-4 h-4 shrink-0" /> CREA STANZA (HOST)
               </button>
 
               <form
                 onSubmit={handleJoinSubmit}
-                className="bg-[#150722] border-2 border-[#421A66] p-3 space-y-2"
+                className="bg-[#150722] border-2 border-[#421A66] p-3 space-y-2.5"
               >
                 <label
                   htmlFor="join-code-input"
                   className="block font-pixel text-[9px] text-[#FFD23F]"
                 >
-                  ENTRA CON CODICE STANZA (4 CARATTERI)
+                  ENTRA COME CLIENT (CODICE 4 CARATTERI)
                 </label>
-                <div className="flex gap-2">
+                <div className="flex items-stretch gap-2">
                   <input
                     id="join-code-input"
                     data-testid="join-code-input"
                     type="text"
                     maxLength={4}
                     value={joinCode}
-                    onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                    onChange={(e) =>
+                      setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                    }
                     placeholder="ABCD"
-                    className="flex-1 bg-[#12051D] border-2 border-[#F5EEDC] px-3 py-2 font-pixel text-sm tracking-widest text-[#FFD23F] uppercase focus:outline-none focus:border-[#2EF2FF]"
+                    className="flex-1 min-w-0 w-full bg-[#12051D] border-2 border-[#F5EEDC] px-3 py-2 font-pixel text-sm tracking-widest text-[#FFD23F] uppercase focus:outline-none focus:border-[#2EF2FF]"
                   />
                   <button
                     type="submit"
                     data-testid="join-code-submit"
-                    disabled={joinCode.trim().length !== 4}
-                    className="pixel-btn bg-[#6B2CFF] hover:bg-[#7F47FF] disabled:opacity-45 text-[#F5EEDC] font-pixel text-[10px] px-4 py-2"
+                    disabled={joinCode.trim().length !== 4 || role === 'client'}
+                    className="pixel-btn bg-[#6B2CFF] hover:bg-[#7F47FF] disabled:opacity-45 text-[#F5EEDC] font-pixel text-[10px] px-4 py-2 shrink-0 whitespace-nowrap"
                   >
                     ENTRA
                   </button>
@@ -257,71 +262,43 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               </form>
 
               <div className="bg-[#150722] border-2 border-[#421A66] p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-pixel text-[9px] text-[#2EF2FF]">STANZE PUBBLICHE APERTE</span>
-                  <button
-                    type="button"
-                    onClick={onRefreshRooms}
-                    aria-label="Aggiorna elenco stanze"
-                    className="pixel-btn bg-[#2C1244] hover:bg-[#411B64] text-[#2EF2FF] p-1.5"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </button>
+                <div className="font-pixel text-[9px] text-[#2EF2FF] flex items-center gap-1.5">
+                  <Radio className="w-3.5 h-3.5 text-[#39FF88]" /> MODALITÀ HOST-SERVER P2P
                 </div>
-
-                {publicRooms.length === 0 ? (
-                  <p className="text-xs text-[#F5EEDC]/65 py-3 text-center">
-                    Nessuna stanza aperta al momento. Creane una e invita i tuoi amici!
-                  </p>
-                ) : (
-                  <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                    {publicRooms.map((r) => (
-                      <div
-                        key={r.roomCode}
-                        className="flex items-center justify-between gap-2 bg-[#1D0A2E] border-2 border-[#421A66] px-2.5 py-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-pixel text-xs text-[#FFD23F] tracking-wider">
-                              {r.roomCode}
-                            </span>
-                            <span className="text-xs text-[#F5EEDC] truncate">{r.hostName}</span>
-                          </div>
-                          <div className="text-[11px] text-[#F5EEDC]/70 tabular-nums">
-                            {r.humanCount}/{r.maxPlayers} giocatori · {r.lives} vite
-                            {r.chaosMode ? ' · CAOS' : ''}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onJoinRoom(r.roomCode)}
-                          className="pixel-btn bg-[#2EF2FF] hover:bg-[#6DF7FF] text-[#14061F] font-pixel text-[9px] px-3 py-1.5 shrink-0"
-                        >
-                          ENTRA
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <p className="text-xs text-[#F5EEDC]/80 leading-relaxed">
+                  <strong>1. Host:</strong> crea la stanza e diventa subito il server della partita
+                  direttamente dal browser.
+                </p>
+                <p className="text-xs text-[#F5EEDC]/80 leading-relaxed">
+                  <strong>2. Client:</strong> inserisci il codice a 4 lettere oppure apri il link
+                  condiviso dall&apos;Host per unirti in tempo reale.
+                </p>
               </div>
             </div>
           </div>
         ) : (
           /* ================= VISTA 2: DENTRO LA STANZA ONLINE ================= */
           <div className="space-y-3">
-            {/* Barra Codice Stanza & Invito */}
+            {/* Barra Codice Stanza & Stato Host/Client */}
             <div className="bg-[#150722] border-2 border-[#2EF2FF] px-3 py-2 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-3">
-                <div className="font-pixel text-[9px] text-[#2EF2FF] flex items-center gap-1.5">
-                  {room.config.isPublic ? (
-                    <>
-                      <Globe className="w-3.5 h-3.5" /> PUBBLICA
-                    </>
-                  ) : (
-                    <>
-                      <Lock className="w-3.5 h-3.5" /> PRIVATA
-                    </>
-                  )}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="font-pixel text-[9px] flex items-center gap-1.5">
+                  <Radio
+                    className={`w-3.5 h-3.5 ${
+                      connectionStatus === 'connected' ? 'text-[#39FF88]' : 'text-[#FFD23F]'
+                    }`}
+                  />
+                  <span
+                    className={
+                      connectionStatus === 'connected' ? 'text-[#39FF88]' : 'text-[#FFD23F]'
+                    }
+                  >
+                    {isHost
+                      ? connectionStatus === 'connected'
+                        ? 'HOST SERVER ATTIVO'
+                        : 'AVVIO HOST P2P...'
+                      : 'CONNESSO ALL’HOST'}
+                  </span>
                 </div>
                 <div
                   data-testid="online-room-code"
@@ -411,13 +388,13 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                               )}
                             </div>
                             <div className="text-[11px] text-[#F5EEDC]/65">
-                              {m.isHost ? 'Host della stanza' : 'Giocatore online'}
+                              {m.isHost ? 'Host (Server)' : 'Client connesso'}
                             </div>
                           </div>
                         </div>
 
                         <span
-                          className={`font-pixel text-[8px] px-2 py-1 border ${
+                          className={`font-pixel text-[8px] px-2 py-1 border shrink-0 ${
                             m.isReady || m.isHost
                               ? 'bg-[#143D29] border-[#39FF88] text-[#39FF88]'
                               : 'bg-[#2A1438] border-[#6B2CFF] text-[#F5EEDC]/75'
@@ -459,13 +436,12 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 </div>
               </div>
 
-              {/* Colonna 2: Regole stanza (modificabili dall'Host, visibili agli Ospiti) */}
+              {/* Colonna 2: Regole stanza (modificabili dall'Host, visibili ai Client) */}
               <div className="space-y-2">
                 <div className="font-pixel text-[10px] text-[#FFD23F]">
                   {isHost ? 'IMPOSTAZIONI STANZA (HOST)' : 'REGOLE SCELTE DALL’HOST'}
                 </div>
 
-                {/* Numero giocatori */}
                 <div className="bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 space-y-1.5">
                   <div className="flex justify-between items-center">
                     <span className="font-pixel text-[9px] text-[#2EF2FF]">POSTI TOTALI ARENA</span>
@@ -485,7 +461,6 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   )}
                 </div>
 
-                {/* Vite */}
                 <div className="bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 space-y-1.5">
                   <div className="flex justify-between items-center">
                     <span className="font-pixel text-[9px] text-[#2EF2FF]">VITE INIZIALI</span>
@@ -513,7 +488,6 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   )}
                 </div>
 
-                {/* Livello Bot */}
                 <div className="bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 space-y-1.5">
                   <div className="flex justify-between items-center">
                     <span className="font-pixel text-[9px] text-[#2EF2FF]">LIVELLO BOT</span>
@@ -543,10 +517,9 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   )}
                 </div>
 
-                {/* Interruttori compatti su una riga */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  <label className="flex flex-col items-center justify-center gap-1 bg-[#150722] border-2 border-[#421A66] px-1.5 py-2 cursor-pointer text-center">
-                    <span className="font-pixel text-[8px] text-[#F5EEDC]">CAOS</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 cursor-pointer">
+                    <span className="font-pixel text-[9px] text-[#F5EEDC]">CAOS</span>
                     <input
                       type="checkbox"
                       disabled={!isHost}
@@ -555,24 +528,14 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                       className="w-4 h-4 accent-[#FF5A1F]"
                     />
                   </label>
-                  <label className="flex flex-col items-center justify-center gap-1 bg-[#150722] border-2 border-[#421A66] px-1.5 py-2 cursor-pointer text-center">
-                    <span className="font-pixel text-[8px] text-[#F5EEDC]">DIAVOLETTI</span>
+                  <label className="flex items-center justify-between bg-[#150722] border-2 border-[#421A66] px-2.5 py-2 cursor-pointer">
+                    <span className="font-pixel text-[9px] text-[#F5EEDC]">DIAVOLETTI</span>
                     <input
                       type="checkbox"
                       disabled={!isHost}
                       checked={room.config.devilsEnabled}
                       onChange={(e) => onUpdateConfig({ devilsEnabled: e.target.checked })}
                       className="w-4 h-4 accent-[#FF5A1F]"
-                    />
-                  </label>
-                  <label className="flex flex-col items-center justify-center gap-1 bg-[#150722] border-2 border-[#421A66] px-1.5 py-2 cursor-pointer text-center">
-                    <span className="font-pixel text-[8px] text-[#F5EEDC]">PUBBLICA</span>
-                    <input
-                      type="checkbox"
-                      disabled={!isHost}
-                      checked={room.config.isPublic}
-                      onChange={(e) => onUpdateConfig({ isPublic: e.target.checked })}
-                      className="w-4 h-4 accent-[#2EF2FF]"
                     />
                   </label>
                 </div>

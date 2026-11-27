@@ -694,4 +694,28 @@ test('RoomManager starts OnlineMatchSession filling remaining seats with Bots an
   mgr.destroyAll();
 });
 
+test('RoomManager supports forcedCode and getRoomStateForClient for browser Host-as-Server P2P mode', () => {
+  const mgr = new RoomManager({
+    sendToClient: () => {},
+  });
+
+  const res = mgr.createRoom('host_browser', {
+    name: 'Gianni',
+    presetId: 0,
+    config: { playerCount: 4, lives: 3, isPublic: false },
+    forcedCode: 'K7MP',
+  });
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.room.roomCode, 'K7MP');
+
+  const state = mgr.getRoomStateForClient('host_browser');
+  assert.ok(state !== null);
+  assert.equal(state!.roomCode, 'K7MP');
+  assert.equal(state!.hostClientId, 'host_browser');
+
+  mgr.destroyAll();
+});
+
+
 

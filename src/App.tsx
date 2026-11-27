@@ -8,14 +8,13 @@ import { TitleScreen } from './components/TitleScreen';
 import { GAME_CONFIG } from './config/gameConfig';
 import { DevilsBallEngine } from './game/engine';
 import {
-  WebSocketNetworkClient,
   generateRoomCode,
   isValidRoomCode,
   type OnlineConnectionStatus,
   type OnlineRoomConfig,
   type OnlineRoomState,
-  type PublicRoomSummary,
 } from './game/networkSync';
+import { P2PHostClientNetwork, type P2PRole } from './game/p2pNetwork';
 import type { DevilPowerType, HudSnapshot, LobbyConfig, UserSettings, Vec2 } from './game/types';
 
 const SETTINGS_STORAGE_KEY = 'devils_ball_settings_v1';
@@ -112,7 +111,7 @@ function loadSavedLobby(): LobbyConfig {
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<DevilsBallEngine | null>(null);
-  const wsClientRef = useRef<WebSocketNetworkClient | null>(null);
+  const p2pRef = useRef<P2PHostClientNetwork | null>(null);
 
   const [settings, setSettings] = useState<UserSettings>(() => loadSavedSettings());
   const [lobby, setLobby] = useState<LobbyConfig>(() => loadSavedLobby());
@@ -124,12 +123,12 @@ export default function App() {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() => detectTouchDevice());
 
-  // Stato multiplayer online
+  // Stato multiplayer online P2P (Host = Server)
   const [onlineStatus, setOnlineStatus] = useState<OnlineConnectionStatus>('disconnected');
+  const [onlineRole, setOnlineRole] = useState<P2PRole>('idle');
   const [onlineClientId, setOnlineClientId] = useState<string | null>(null);
   const [onlineSeatId, setOnlineSeatId] = useState<string | null>(null);
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomState | null>(null);
-  const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [initialRoomCode, setInitialRoomCode] = useState<string>('');
   const [inOnlineMatch, setInOnlineMatch] = useState(false);
@@ -150,21 +149,18 @@ export default function App() {
   const initialLobbyRef = useRef(lobby);
   const initialSettingsRef = useRef(settings);
 
-  const ensureWsClient = useCallback((): WebSocketNetworkClient => {
-    if (wsClientRef.current) return wsClientRef.current;
+  const ensureP2P = useCallback((): P2PHostClientNetwork => {
+    if (p2pRef.current) return p2pRef.current;
 
-    const client = new WebSocketNetworkClient({
+    const net = new P2PHostClientNetwork({
       onStatusChange: (status) => {
         setOnlineStatus(status);
-        if (status === 'connected') {
-          client.listRooms();
-        }
+      },
+      onRoleChange: (role) => {
+        setOnlineRole(role);
       },
       onWelcome: (cid) => {
         setOnlineClientId(cid);
-      },
-      onRoomsList: (rooms) => {
-        setPublicRooms(rooms);
       },
       onRoomJoined: ({ clientId, seatId, room }) => {
         setOnlineClientId(clientId);
@@ -174,7 +170,6 @@ export default function App() {
       },
       onRoomState: (room) => {
         setOnlineRoom(room);
-        // Se l'Host ha riportato la stanza in lobby dopo una partita, riapri la lobby online per tutti
         if (room.status === 'lobby' && engineRef.current?.isOnlineMatch()) {
           engineRef.current.exitOnlineMatch();
           setInOnlineMatch(false);
@@ -183,6 +178,16 @@ export default function App() {
       },
       onRoomError: (err) => {
         setOnlineError(err);
+      },
+      onHostDisconnected: (reason) => {
+        setOnlineRoom(null);
+        setOnlineSeatId(null);
+        setInOnlineMatch(false);
+        if (engineRef.current?.isOnlineMatch()) {
+          engineRef.current.exitOnlineMatch();
+        }
+        setOnlineError(reason);
+        setOnlineOpen(true);
       },
       onMatchStarted: ({ seatId, room, snapshot }) => {
         setOnlineSeatId(seatId);
@@ -195,10 +200,10 @@ export default function App() {
         setInOnlineMatch(true);
 
         engineRef.current?.startOnlineMatch(seatId, snapshot, {
-          onSendPos: (x, y) => client.sendPosition(x, y),
-          onSendKick: (payload) => client.sendKickIntent(payload),
-          onSendDevilPower: (power) => client.sendDevilPower(power),
-          onSendEmote: (label) => client.sendEmote(label),
+          onSendPos: (x, y) => net.sendPosition(x, y),
+          onSendKick: (payload) => net.sendKickIntent(payload),
+          onSendDevilPower: (power) => net.sendDevilPower(power),
+          onSendEmote: (label) => net.sendEmote(label),
         });
         canvasRef.current?.focus();
       },
@@ -214,16 +219,11 @@ export default function App() {
       onMatchSfx: (payload) => {
         engineRef.current?.applyOnlineSfx(payload);
       },
-      onKickRejected: () => {
-        // Il callout visivo e SFX arrivano già dal server
-      },
-      onMatchFinished: () => {
-        // Lo snapshot gameover aggiorna già l'HUD con il podio personalizzato
-      },
     });
 
-    wsClientRef.current = client;
-    return client;
+    p2pRef.current = net;
+    setOnlineClientId(net.getClientId());
+    return net;
   }, []);
 
   // Monta l'engine Canvas una sola volta (decoupled dal ciclo di riconciliazione React!)
@@ -246,9 +246,8 @@ export default function App() {
     if (roomParam && isValidRoomCode(roomParam)) {
       setInitialRoomCode(roomParam);
       setOnlineOpen(true);
-      const client = ensureWsClient();
-      client.connect();
-      client.joinRoom(roomParam, {
+      const net = ensureP2P();
+      net.joinRoom(roomParam, {
         name: initialLobbyRef.current.humanName,
         presetId: initialLobbyRef.current.humanPresetId,
       });
@@ -257,12 +256,12 @@ export default function App() {
     }
 
     return () => {
-      wsClientRef.current?.disconnect();
-      wsClientRef.current = null;
+      p2pRef.current?.disconnect();
+      p2pRef.current = null;
       engine.destroy();
       engineRef.current = null;
     };
-  }, [ensureWsClient]);
+  }, [ensureP2P]);
 
   // Persiste preferenze localmente (GDD §13)
   const handleSettingsChange = useCallback((next: UserSettings) => {
@@ -315,22 +314,20 @@ export default function App() {
     [lobby, handleLobbyChange]
   );
 
-  // Azioni Online
+  // Azioni Online P2P (Host = Server)
   const handleOpenOnline = useCallback(() => {
     engineRef.current?.sound.playUiClick();
     setOnlineError(null);
     setOnlineOpen(true);
-    const client = ensureWsClient();
-    client.connect();
-    client.listRooms();
-  }, [ensureWsClient]);
+    ensureP2P();
+  }, [ensureP2P]);
 
   const handleOnlineProfileChange = useCallback(
     (name: string, presetId: number) => {
       const nextLobby = { ...lobbyRef.current, humanName: name, humanPresetId: presetId };
       handleLobbyChange(nextLobby);
-      if (onlineRoom && wsClientRef.current) {
-        wsClientRef.current.updateProfile(name, presetId);
+      if (onlineRoom && p2pRef.current) {
+        p2pRef.current.updateProfile(name, presetId);
       }
     },
     [handleLobbyChange, onlineRoom]
@@ -338,10 +335,9 @@ export default function App() {
 
   const handleCreateOnlineRoom = useCallback(() => {
     setOnlineError(null);
-    const client = ensureWsClient();
-    client.connect();
+    const net = ensureP2P();
     const cur = lobbyRef.current;
-    client.createRoom({
+    net.createRoom({
       name: cur.humanName,
       presetId: cur.humanPresetId,
       config: {
@@ -350,49 +346,42 @@ export default function App() {
         botDifficulty: cur.botDifficulty,
         chaosMode: cur.chaosMode,
         devilsEnabled: cur.devilsEnabled,
-        isPublic: true,
+        isPublic: false,
       },
     });
-  }, [ensureWsClient]);
+  }, [ensureP2P]);
 
   const handleJoinOnlineRoom = useCallback(
     (code: string) => {
       setOnlineError(null);
-      const client = ensureWsClient();
-      client.connect();
+      const net = ensureP2P();
       const cur = lobbyRef.current;
-      client.joinRoom(code, {
+      net.joinRoom(code, {
         name: cur.humanName,
         presetId: cur.humanPresetId,
       });
     },
-    [ensureWsClient]
+    [ensureP2P]
   );
 
-  const handleRefreshRooms = useCallback(() => {
-    const client = ensureWsClient();
-    client.connect();
-    client.listRooms();
-  }, [ensureWsClient]);
-
   const handleUpdateOnlineConfig = useCallback((partial: Partial<OnlineRoomConfig>) => {
-    wsClientRef.current?.updateRoomConfig(partial);
+    p2pRef.current?.updateRoomConfig(partial);
   }, []);
 
   const handleToggleReady = useCallback((isReady: boolean) => {
-    wsClientRef.current?.setReady(isReady);
+    p2pRef.current?.setReady(isReady);
   }, []);
 
   const handleStartOnlineMatch = useCallback(() => {
-    wsClientRef.current?.startMatch();
+    p2pRef.current?.startMatch();
   }, []);
 
   const handleReturnToOnlineLobby = useCallback(() => {
-    wsClientRef.current?.returnToLobby();
+    p2pRef.current?.returnToLobby();
   }, []);
 
   const handleLeaveOnlineRoom = useCallback(() => {
-    wsClientRef.current?.leaveRoom();
+    p2pRef.current?.leaveRoom();
     setOnlineRoom(null);
     setOnlineSeatId(null);
     setOnlineError(null);
@@ -400,7 +389,6 @@ export default function App() {
     if (engineRef.current?.isOnlineMatch()) {
       engineRef.current.exitOnlineMatch();
     }
-    wsClientRef.current?.listRooms();
   }, []);
 
   const handleDismissTutorial = useCallback(() => {
@@ -558,29 +546,20 @@ export default function App() {
         />
       )}
 
-      {/* Modale Multiplayer Online */}
+      {/* Modale Multiplayer Online P2P (Host = Server) */}
       {onlineOpen && (
         <OnlineLobbyModal
           connectionStatus={onlineStatus}
+          role={onlineRole}
           clientId={onlineClientId}
           room={onlineRoom}
-          publicRooms={publicRooms}
           errorMessage={onlineError}
           playerName={lobby.humanName}
           playerPresetId={lobby.humanPresetId}
-          defaultConfig={{
-            playerCount: lobby.playerCount,
-            lives: lobby.lives,
-            botDifficulty: lobby.botDifficulty,
-            chaosMode: lobby.chaosMode,
-            devilsEnabled: lobby.devilsEnabled,
-            isPublic: true,
-          }}
           initialJoinCode={initialRoomCode}
           onChangeProfile={handleOnlineProfileChange}
           onCreateRoom={handleCreateOnlineRoom}
           onJoinRoom={handleJoinOnlineRoom}
-          onRefreshRooms={handleRefreshRooms}
           onUpdateConfig={handleUpdateOnlineConfig}
           onToggleReady={handleToggleReady}
           onStartMatch={handleStartOnlineMatch}
